@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@/lib/backend/db-types'
 import {
   daysAgoStart,
   DOW_SHORT_MON_FIRST,

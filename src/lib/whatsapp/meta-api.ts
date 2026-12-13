@@ -11,7 +11,7 @@
 
 import { isBusinessScopedUserId } from './wa-identity'
 
-const META_API_VERSION = 'v21.0'
+const META_API_VERSION = 'v27.0'
 const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`
 
 export interface MetaSendResult {

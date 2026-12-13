@@ -13,7 +13,7 @@ import {
   RotateCcw,
   Upload,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import { createClient } from '@/lib/backend/client';
 import {
   uploadAccountMedia,
   MEDIA_MAX_BYTES_BY_KIND,
@@ -151,7 +151,7 @@ export function TemplateManager() {
   const [templateToDelete, setTemplateToDelete] =
     useState<MessageTemplate | null>(null);
   // Header-media upload (image #230; video/document #562). Uploads to the
-  // account-scoped chat-media bucket and stores the public URL in
+  // private account-scoped S3 chat-media bucket and stores the app URL in
   // header_media_url; the submit route turns that into a Meta
   // Resumable-Upload handle.
   const [uploadingHeader, setUploadingHeader] = useState(false);
@@ -492,7 +492,7 @@ export function TemplateManager() {
       toast.error(t(invalidTypeKey[kind]));
       return;
     }
-    // The upload lands in the chat-media bucket, whose 16 MB ceiling is
+    // The upload lands in the private S3 chat-media bucket, whose 16 MB ceiling is
     // below Meta's 100 MB document cap — so this is the bucket-side
     // limit, not Meta's. A larger document can still be pasted as a link.
     const maxBytes = MEDIA_MAX_BYTES_BY_KIND[kind];

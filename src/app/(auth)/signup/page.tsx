@@ -4,7 +4,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/backend/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +41,8 @@ function SignupPageInner() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [confirmationCode, setConfirmationCode] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -55,36 +57,18 @@ function SignupPageInner() {
       return;
     }
 
-    if (password.length < 6) {
+    if (password.length < 8) {
       setError(t("passwordTooShort"));
       return;
     }
 
     setLoading(true);
 
-    // Always name our own origin as the place the confirmation link
-    // returns to. Previously this was left unset unless an invite was
-    // involved, so Supabase fell back to its Site URL — which on a
-    // freshly-created or self-hosted project is `http://localhost:3000`
-    // (issue #595) — and even when the Site URL was right the link
-    // landed on `/` with an unexchanged `?code=`, so the user had to
-    // sign in again after verifying. /auth/callback exchanges the link
-    // for a session and forwards to `next` (issue #592). Supabase still
-    // has to allow this origin under Authentication → URL Configuration
-    // → Redirect URLs; see docs/auth-emails.md.
-    const next = inviteToken
-      ? `/join/${encodeURIComponent(inviteToken)}`
-      : "/dashboard";
-    const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
-
     const { error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        data: {
-          full_name: fullName,
-        },
-        emailRedirectTo,
+        data: { full_name: fullName },
       },
     });
 
@@ -96,6 +80,16 @@ function SignupPageInner() {
 
     setSuccess(true);
     setLoading(false);
+  };
+
+  const handleConfirmSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    const { error } = await supabase.auth.confirmSignUp(email, confirmationCode);
+    setLoading(false);
+    if (error) setError(error.message);
+    else setConfirmed(true);
   };
 
   if (success) {
@@ -110,28 +104,23 @@ function SignupPageInner() {
               {t("checkEmailTitle")}
             </CardTitle>
             <CardDescription className="text-muted-foreground">
-              {t.rich("checkEmailDesc", {
+              {confirmed ? t("accountVerified") : t.rich("checkEmailDesc", {
                 email,
-                strong: (chunks) => (
-                  <span className="text-foreground">{chunks}</span>
-                ),
+                strong: (chunks) => <span className="text-foreground">{chunks}</span>,
               })}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Link
-              href={
-                inviteToken
-                  ? `/login?invite=${encodeURIComponent(inviteToken)}`
-                  : "/login"
-              }
-            >
-              <Button
-                variant="outline"
-                className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                {t("backToSignIn")}
-              </Button>
+            {!confirmed && <form onSubmit={handleConfirmSignup} className="mb-4 flex flex-col gap-4">
+              {error && <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">{error}</div>}
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="confirmationCode" className="text-muted-foreground">{t("confirmationCodeLabel")}</Label>
+                <Input id="confirmationCode" autoComplete="one-time-code" inputMode="numeric" value={confirmationCode} onChange={(event) => setConfirmationCode(event.target.value)} required className="border-border bg-muted text-foreground" />
+              </div>
+              <Button type="submit" disabled={loading} className="w-full bg-primary text-primary-foreground">{loading ? t("verifying") : t("verifyCode")}</Button>
+            </form>}
+            <Link href={inviteToken ? `/login?invite=${encodeURIComponent(inviteToken)}` : "/login"}>
+              <Button variant="outline" className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground">{t("backToSignIn")}</Button>
             </Link>
           </CardContent>
         </Card>

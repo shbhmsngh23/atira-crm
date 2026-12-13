@@ -5,7 +5,7 @@
 import { NextResponse } from 'next/server';
 
 import { isPlatformAdminUser } from '@/lib/admin/auth';
-import { createClient } from '@/lib/supabase/server';
+import { createClient } from '@/lib/backend/server';
 
 export async function GET() {
   const supabase = await createClient();

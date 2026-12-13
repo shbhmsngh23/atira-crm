@@ -11,7 +11,7 @@ import { buildMediaPath, MEDIA_MAX_BYTES } from "@/lib/storage/upload-media";
  * the proxy route behind it re-fetched from Meta on every single view,
  * so an attachment quietly became unviewable a month after it arrived.
  * Outbound media never had the problem: the composer uploads to
- * `chat-media` (migration 023) and stores a durable public URL. This
+ * `chat-media` and stores a durable authenticated app URL. This
  * puts inbound on the same footing.
  *
  * Everything here is BEST EFFORT and returns `null` rather than

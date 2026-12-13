@@ -4,7 +4,7 @@
 // trip and verifies role on demand.
 //
 // IMPORTANT: this module is server-only. It imports the Supabase
-// SSR client (`@/lib/supabase/server`), which reads `next/headers`
+// SSR client (`@/lib/backend/server`), which reads `next/headers`
 // cookies. Importing it from a client component will fail at
 // build time with the standard Next.js "You're importing a
 // component that needs `next/headers`" error — that's the
@@ -26,9 +26,9 @@
 // ============================================================
 
 import { NextResponse } from "next/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@/lib/backend/db-types";
 
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/backend/server";
 import { hasMinRole, isAccountRole, type AccountRole } from "./roles";
 
 // ------------------------------------------------------------

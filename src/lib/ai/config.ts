@@ -1,9 +1,9 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@/lib/backend/db-types'
 import { decrypt } from '@/lib/whatsapp/encryption'
-import type { AiConfig } from './types'
+import type { AiAgentTool, AiConfig, AiProvider } from './types'
 
 interface AiConfigRow {
-  provider: 'openai' | 'anthropic'
+  provider: AiProvider
   model: string
   api_key: string
   system_prompt: string | null
@@ -79,6 +79,85 @@ export async function loadAiConfig(
     autoReplyMaxPerConversation: row.auto_reply_max_per_conversation,
     handoffAgentId: row.handoff_agent_id,
     embeddingsApiKey,
+  }
+}
+
+/**
+ * Pick exactly one enabled reply agent for an inbound channel. Higher
+ * priority wins; ties use creation order. This makes multi-agent routing
+ * deterministic and prevents two bots from answering the same inbound.
+ * The legacy single-agent row is used only when the new table is not yet
+ * available (for a rolling deployment before migration 051 completes).
+ */
+export async function loadAiAgentForChannel(
+  db: SupabaseClient,
+  accountId: string,
+  channel: 'whatsapp' | 'instagram' | 'messenger',
+): Promise<AiConfig | null> {
+  const { data, error } = await db
+    .from('ai_agents')
+    .select(
+      'id, name, provider, model, api_key, embeddings_api_key, system_prompt, is_active, auto_reply_enabled, auto_reply_max_per_conversation, handoff_agent_id, tools, key_source',
+    )
+    .eq('account_id', accountId)
+    .eq('is_active', true)
+    .eq('auto_reply_enabled', true)
+    .contains('channels', [channel])
+    .order('priority', { ascending: false })
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+
+  if (error) {
+    console.error('[ai config] multi-agent lookup failed:', error)
+    return loadAiConfig(db, accountId)
+  }
+  if (!data) return null
+
+  let apiKey: string
+  let inputCreditsPerMillion = 0
+  let outputCreditsPerMillion = 0
+  if (data.key_source === 'platform') {
+    const { data: modelConfig, error: modelError } = await db
+      .from('ai_platform_models')
+      .select('api_key, is_enabled, input_credits_per_million, output_credits_per_million')
+      .eq('provider', data.provider)
+      .eq('model', data.model)
+      .maybeSingle()
+    if (modelError || !modelConfig?.is_enabled || !modelConfig.api_key) return null
+    apiKey = decrypt(modelConfig.api_key)
+    inputCreditsPerMillion = modelConfig.input_credits_per_million
+    outputCreditsPerMillion = modelConfig.output_credits_per_million
+  } else {
+    if (!data.api_key) return null
+    apiKey = decrypt(data.api_key)
+  }
+
+  let embeddingsApiKey: string | null = null
+  if (data.embeddings_api_key) {
+    try {
+      embeddingsApiKey = decrypt(data.embeddings_api_key)
+    } catch {
+      console.error(`[ai config] embeddings key for agent ${data.id} could not be decrypted — semantic search is disabled.`)
+    }
+  }
+
+  return {
+    provider: data.provider,
+    model: data.model,
+    apiKey,
+    systemPrompt: data.system_prompt,
+    isActive: data.is_active,
+    autoReplyEnabled: data.auto_reply_enabled,
+    autoReplyMaxPerConversation: data.auto_reply_max_per_conversation,
+    handoffAgentId: data.handoff_agent_id,
+    embeddingsApiKey,
+    agentId: data.id,
+    agentName: data.name,
+    tools: Array.isArray(data.tools) ? data.tools as AiAgentTool[] : ['knowledge_search', 'human_handoff'],
+    keySource: data.key_source === 'platform' ? 'platform' : 'byok',
+    inputCreditsPerMillion,
+    outputCreditsPerMillion,
   }
 }
 

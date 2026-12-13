@@ -1,0 +1,74 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Temporary-on-demand CodeBuild project for building Atira CRM ECR images in Mumbai.
+
+Parameters:
+  SourceBucket:
+    Type: String
+  SourceObjectKey:
+    Type: String
+
+Resources:
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: atira-crm-codebuild-image-builder
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: codebuild.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BuildAndPushAtiraImages
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/atira-crm-image-builder:*'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${SourceBucket}/${SourceObjectKey}'
+              - Effect: Allow
+                Action: [ecr:GetAuthorizationToken]
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:CompleteLayerUpload
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/atira-crm'
+                  - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/atira-crm-postgrest'
+                  - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/atira-crm-migrations'
+
+  BuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: atira-crm-image-builder
+      Description: On-demand build and push of the Atira CRM app and database images.
+      ServiceRole: !GetAtt BuildRole.Arn
+      QueuedTimeoutInMinutes: 30
+      TimeoutInMinutes: 45
+      Artifacts: { Type: NO_ARTIFACTS }
+      Source:
+        Type: S3
+        Location: !Sub '${SourceBucket}/${SourceObjectKey}'
+        BuildSpec: infra/aws/buildspec.ecr.yml
+      Environment:
+        Type: ARM_CONTAINER
+        ComputeType: BUILD_GENERAL1_MEDIUM
+        Image: aws/codebuild/amazonlinux-aarch64-standard:3.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - { Name: AWS_DEFAULT_REGION, Value: !Ref AWS::Region }
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: /aws/codebuild/atira-crm-image-builder
+
+Outputs:
+  ProjectName:
+    Value: !Ref BuildProject

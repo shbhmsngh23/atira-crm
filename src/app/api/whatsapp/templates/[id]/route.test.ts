@@ -88,7 +88,7 @@ function makeSupabaseMock() {
 
 let supabaseMock = makeSupabaseMock()
 
-vi.mock('@/lib/supabase/server', () => ({
+vi.mock('@/lib/backend/server', () => ({
   createClient: vi.fn(async () => supabaseMock),
 }))
 

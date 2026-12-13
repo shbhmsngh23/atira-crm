@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/backend/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { requireUsableSubscription } from '@/lib/billing/server'
 import {
@@ -12,6 +12,8 @@ import {
   validateSendMessageParams,
   SendMessageError,
 } from '@/lib/whatsapp/send-message'
+import { sendInstagramText } from '@/lib/instagram/send'
+import { sendMessengerText } from '@/lib/messenger/send'
 
 // The dashboard's outbound-send endpoint. It owns auth, per-user rate
 // limiting, and the two ways the UI targets a thread — an existing
@@ -148,6 +150,33 @@ export async function POST(request: Request) {
         { error: 'Conversation not found' },
         { status: 404 }
       )
+    }
+
+    const { data: target } = await supabase.from('conversations').select('channel').eq('id', conversationId).eq('account_id', accountId).maybeSingle()
+    if (target?.channel === 'instagram') {
+      if (message_type !== 'text' || !content_text?.trim()) {
+        return NextResponse.json({ error: 'Instagram currently supports text replies from this inbox' }, { status: 400 })
+      }
+      try {
+        const messageId = await sendInstagramText(accountId, conversationId, content_text.trim(), userId)
+        return NextResponse.json({ success: true, message_id: messageId, instagram_message_id: messageId })
+      } catch (err) {
+        console.error('[instagram send] failed:', err)
+        return NextResponse.json({ error: err instanceof Error ? err.message : 'Instagram message failed' }, { status: 502 })
+      }
+    }
+
+    if (target?.channel === 'messenger') {
+      if (message_type !== 'text' || !content_text?.trim()) {
+        return NextResponse.json({ error: 'Facebook Messenger currently supports text replies from this inbox' }, { status: 400 })
+      }
+      try {
+        const messageId = await sendMessengerText(accountId, conversationId, content_text.trim(), userId)
+        return NextResponse.json({ success: true, message_id: messageId, messenger_message_id: messageId })
+      } catch (err) {
+        console.error('[messenger send] failed:', err)
+        return NextResponse.json({ error: err instanceof Error ? err.message : 'Messenger message failed' }, { status: 502 })
+      }
     }
 
     // Delegate to the shared send core (validates, sends to Meta with

@@ -1,0 +1,127 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { Loader2, Save } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import type { AiProvider } from '@/lib/ai/types'
+
+type ModelRow = {
+  provider: AiProvider; model: string; is_enabled: boolean; has_key: boolean
+  input_credits_per_million: number; output_credits_per_million: number
+}
+type PackageRow = { id: string; name: string; amount_paise: number; credits: number; is_active: boolean; sort_order: number }
+
+async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { cache: 'no-store', ...init })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`)
+  return data as T
+}
+
+export function AdminAiSettings() {
+  const [models, setModels] = useState<ModelRow[]>([])
+  const [packages, setPackages] = useState<PackageRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [savingModel, setSavingModel] = useState(false)
+  const [savingPackage, setSavingPackage] = useState(false)
+  const [model, setModel] = useState({ provider: 'openai' as AiProvider, model: '', api_key: '', input_credits_per_million: 1000, output_credits_per_million: 3000, is_enabled: false })
+  const [pack, setPack] = useState({ name: '', amount_inr: '', credits: '', sort_order: '0' })
+  const [editPackageId, setEditPackageId] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [modelData, packageData] = await Promise.all([
+        getJson<{ models: ModelRow[] }>('/api/admin/ai-models'),
+        getJson<{ packages: PackageRow[] }>('/api/admin/ai-credit-packages'),
+      ])
+      setModels(modelData.models.map((item) => ({
+        ...item,
+        input_credits_per_million: Number(item.input_credits_per_million),
+        output_credits_per_million: Number(item.output_credits_per_million),
+      })))
+      setPackages(packageData.packages.map((item) => ({ ...item, credits: Number(item.credits) })))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not load AI administration')
+    } finally { setLoading(false) }
+  }, [])
+  useEffect(() => { void load() }, [load])
+
+  const saveModel = async () => {
+    setSavingModel(true)
+    try {
+      await getJson('/api/admin/ai-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...model, api_key: model.api_key || undefined }) })
+      toast.success('Platform AI model saved')
+      setModel((current) => ({ ...current, api_key: '' }))
+      await load()
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not save model') }
+    finally { setSavingModel(false) }
+  }
+
+  const savePackage = async () => {
+    setSavingPackage(true)
+    try {
+      const amount = Math.round(Number(pack.amount_inr) * 100)
+      const credits = Math.floor(Number(pack.credits))
+      await getJson('/api/admin/ai-credit-packages', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: editPackageId ?? undefined, name: pack.name, amount_paise: amount, credits, sort_order: Number(pack.sort_order), is_active: true }),
+      })
+      toast.success(editPackageId ? 'Credit package updated' : 'Credit package created')
+      setEditPackageId(null); setPack({ name: '', amount_inr: '', credits: '', sort_order: '0' }); await load()
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not save credit package') }
+    finally { setSavingPackage(false) }
+  }
+
+  const setModelForEdit = (item: ModelRow) => setModel({
+    provider: item.provider, model: item.model, api_key: '',
+    input_credits_per_million: item.input_credits_per_million,
+    output_credits_per_million: item.output_credits_per_million,
+    is_enabled: item.is_enabled,
+  })
+
+  const togglePackage = async (item: PackageRow) => {
+    try {
+      await getJson('/api/admin/ai-credit-packages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...item, is_active: !item.is_active }) })
+      await load()
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not update package') }
+  }
+
+  return <section className="mt-8 space-y-4">
+    <div><h2 className="text-xl font-semibold">AI provider and credit billing</h2><p className="mt-1 text-sm text-muted-foreground">Set platform provider keys and customer-facing credit rates. Keys are encrypted at rest. Validate your cost and margin before enabling a model.</p></div>
+    {loading ? <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading AI settings…</div> : <div className="grid gap-4 xl:grid-cols-2">
+      <Card>
+        <CardHeader><CardTitle className="text-base">Platform models</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2"><Label>Provider</Label><select value={model.provider} onChange={(e) => setModel({ ...model, provider: e.target.value as AiProvider })} className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"><option value="openai">OpenAI / ChatGPT</option><option value="anthropic">Anthropic / Claude</option><option value="gemini">Google Gemini</option></select></div>
+            <div className="space-y-2"><Label>Model ID</Label><Input value={model.model} onChange={(e) => setModel({ ...model, model: e.target.value })} placeholder="gpt-5.4-mini" /></div>
+            <div className="space-y-2 sm:col-span-2"><Label>Provider API key (leave blank to keep saved key)</Label><Input type="password" autoComplete="new-password" value={model.api_key} onChange={(e) => setModel({ ...model, api_key: e.target.value })} /></div>
+            <div className="space-y-2"><Label>Input credits / million tokens</Label><Input type="number" min={1} value={model.input_credits_per_million} onChange={(e) => setModel({ ...model, input_credits_per_million: Number(e.target.value) })} /></div>
+            <div className="space-y-2"><Label>Output credits / million tokens</Label><Input type="number" min={1} value={model.output_credits_per_million} onChange={(e) => setModel({ ...model, output_credits_per_million: Number(e.target.value) })} /></div>
+          </div>
+          <div className="flex items-center justify-between rounded-md border border-border p-3"><div><p className="text-sm font-medium">Model available to customers</p><p className="text-xs text-muted-foreground">Customers can select enabled models using Atira AI credits.</p></div><Switch checked={model.is_enabled} onCheckedChange={(value) => setModel({ ...model, is_enabled: value })} /></div>
+          <Button onClick={() => void saveModel()} disabled={savingModel || !model.model.trim()}>{savingModel ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Save className="mr-2 size-4" />}Save model</Button>
+          <div className="divide-y divide-border border-t border-border">{models.map((item) => <button key={`${item.provider}:${item.model}`} type="button" onClick={() => setModelForEdit(item)} className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40"><span>{item.provider} · {item.model}<span className="ml-2 text-xs text-muted-foreground">{item.has_key ? 'Key saved' : 'Missing key'}</span></span><span className="text-xs text-muted-foreground">{item.is_enabled ? 'Enabled' : 'Disabled'}</span></button>)}</div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">AI credit packages</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2 sm:col-span-2"><Label>Package name</Label><Input value={pack.name} onChange={(e) => setPack({ ...pack, name: e.target.value })} placeholder="Starter credits" /></div>
+            <div className="space-y-2"><Label>Price (INR)</Label><Input type="number" min="1" step="0.01" value={pack.amount_inr} onChange={(e) => setPack({ ...pack, amount_inr: e.target.value })} placeholder="499" /></div>
+            <div className="space-y-2"><Label>Credits</Label><Input type="number" min="1" step="1" value={pack.credits} onChange={(e) => setPack({ ...pack, credits: e.target.value })} placeholder="100000" /></div>
+          </div>
+          <Button variant="outline" onClick={() => void savePackage()} disabled={savingPackage || !pack.name || !pack.amount_inr || !pack.credits}>{savingPackage ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Save className="mr-2 size-4" />}{editPackageId ? 'Update package' : 'Create package'}</Button>
+          <div className="divide-y divide-border border-t border-border">{packages.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 py-2 text-sm"><button type="button" onClick={() => { setEditPackageId(item.id); setPack({ name: item.name, amount_inr: String(item.amount_paise / 100), credits: String(item.credits), sort_order: String(item.sort_order) }) }} className="text-left hover:underline">{item.name} · ₹{(item.amount_paise / 100).toFixed(2)} · {item.credits.toLocaleString()} credits</button><div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{item.is_active ? 'Active' : 'Hidden'}</span><Switch checked={item.is_active} onCheckedChange={() => void togglePackage(item)} aria-label={`Toggle ${item.name}`} /></div></div>)}</div>
+        </CardContent>
+      </Card>
+    </div>}
+  </section>
+}

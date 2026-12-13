@@ -11,7 +11,7 @@
 //   RAZORPAY_WEBHOOK_SECRET  set on the webhook in the Razorpay dashboard
 // ============================================================
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import type { BillingCycle, RazorpaySubscriptionEntity } from './plans';
 
@@ -78,6 +78,34 @@ async function razorpayRequest<T>(
 export interface CreatedSubscription extends RazorpaySubscriptionEntity {
   /** Razorpay-hosted page where the customer authorises the payment. */
   short_url: string;
+}
+
+export interface CreatedPaymentLink {
+  id: string
+  short_url: string
+  status: string
+}
+
+/** Create a one-time Razorpay Payment Link for a prepaid AI credit package. */
+export function createPaymentLink(input: {
+  amountPaise: number
+  accountId: string
+  packageId: string
+  callbackUrl: string
+}): Promise<CreatedPaymentLink> {
+  const reference = `ai-${randomUUID()}`
+  return razorpayRequest<CreatedPaymentLink>('POST', '/payment_links', {
+    amount: input.amountPaise,
+    currency: 'INR',
+    accept_partial: false,
+    reference_id: reference,
+    description: 'Atira CRM AI credits',
+    callback_url: input.callbackUrl,
+    callback_method: 'get',
+    notify: { sms: false, email: false },
+    reminder_enable: false,
+    notes: { account_id: input.accountId, package_id: input.packageId },
+  })
 }
 
 export function createSubscription(input: {

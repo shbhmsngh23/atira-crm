@@ -6,7 +6,8 @@
 // whether the account is on OpenAI or Anthropic.
 // ============================================================
 
-export type AiProvider = 'openai' | 'anthropic'
+export type AiProvider = 'openai' | 'anthropic' | 'gemini'
+export type AiAgentTool = 'knowledge_search' | 'contact_profile' | 'human_handoff'
 
 /**
  * Account AI setup, decrypted and ready to use. Produced by
@@ -29,6 +30,15 @@ export interface AiConfig {
    *  knowledge base is embedded and semantic retrieval turns on; when
    *  null, retrieval falls back to lexical full-text search. */
   embeddingsApiKey: string | null
+  /** Present for multi-agent records; omitted for legacy account config. */
+  agentId?: string
+  agentName?: string
+  /** Prefetched, deterministic CRM tools that can be used for this reply. */
+  tools?: AiAgentTool[]
+  /** Whether the agent uses its workspace key or Atira's prepaid credits. */
+  keySource?: 'byok' | 'platform'
+  inputCreditsPerMillion?: number
+  outputCreditsPerMillion?: number
 }
 
 /** A single conversation turn in the shape both providers accept. */

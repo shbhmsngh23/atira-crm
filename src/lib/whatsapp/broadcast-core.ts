@@ -16,7 +16,7 @@
 // for API broadcasts exactly as it does for dashboard ones.
 // ============================================================
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@/lib/backend/db-types';
 
 import { MetaApiError, sendTemplateMessage } from '@/lib/whatsapp/meta-api';
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder';

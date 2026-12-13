@@ -19,7 +19,7 @@
 // without duplicating ~250 lines of Meta plumbing.
 // ============================================================
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@/lib/backend/db-types';
 
 import {
   sendTextMessage,
@@ -42,6 +42,7 @@ import {
 } from '@/lib/whatsapp/phone-utils';
 import { resolveContactSendTarget } from '@/lib/whatsapp/wa-identity';
 import type { MessageTemplate } from '@/types';
+import { signMediaForDelivery } from '@/lib/storage/aws-s3';
 import {
   resolveTemplateRow,
   templateBodyParams,
@@ -355,12 +356,26 @@ export async function sendMessageToConversation(
       return result.messageId;
     }
     if (isMediaKind) {
+      let deliveryUrl = mediaUrl!;
+      if (deliveryUrl.startsWith('/api/media?')) {
+        const parsed = new URL(deliveryUrl, 'https://atira.invalid');
+        const bucket = parsed.searchParams.get('bucket');
+        const key = parsed.searchParams.get('key') ?? '';
+        if (bucket !== 'chat-media' || !key.startsWith(`account-${accountId}/`) || key.includes('..')) {
+          throw new SendMessageError('bad_request', 'The selected media is not available in this workspace.', 400);
+        }
+        try {
+          deliveryUrl = await signMediaForDelivery('chat-media', key);
+        } catch {
+          throw new SendMessageError('media_unavailable', 'The selected media could not be loaded from storage.', 502);
+        }
+      }
       const result = await sendMediaMessage({
         phoneNumberId: config.phone_number_id,
         accessToken,
         to: phone,
         kind: messageType as MediaKind,
-        link: mediaUrl!,
+        link: deliveryUrl,
         caption: contentText || undefined,
         filename: filename || undefined,
         contextMessageId,

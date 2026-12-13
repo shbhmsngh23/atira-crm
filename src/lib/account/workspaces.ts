@@ -4,7 +4,7 @@
 // ============================================================
 
 import { NextResponse } from "next/server";
-import type { PostgrestError } from "@supabase/supabase-js";
+import type { PostgrestError } from "@/lib/backend/db-types";
 
 /** Map the RPCs' SQLSTATEs (see migration 046) onto HTTP statuses. */
 export function workspaceRpcError(err: PostgrestError, fallback: string): NextResponse {

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/backend/server'
 import { getSubscribedApps, verifyPhoneNumber } from '@/lib/whatsapp/meta-api'
 import { explainMetaError, metaErrorPayload } from '@/lib/whatsapp/meta-error-explain'
 import { appSubscriptionState } from '@/lib/whatsapp/waba-pairing'

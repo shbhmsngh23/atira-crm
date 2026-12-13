@@ -1,5 +1,5 @@
 import { supabaseAdmin } from './admin-client'
-import { loadAiConfig } from './config'
+import { loadAiAgentForChannel } from './config'
 import { buildConversationContext } from './context'
 import { retrieveKnowledge } from './knowledge'
 import { generateReply } from './generate'
@@ -13,6 +13,11 @@ import {
 } from '@/lib/flows/meta-send'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+import { sendInstagramText } from '@/lib/instagram/send'
+import { sendMessengerText } from '@/lib/messenger/send'
+import { calculateAiCredits, estimateAiCreditReserve, releaseAiCredits, reserveAiCredits, settleAiCredits } from './credits'
+
+type ReplyChannel = 'whatsapp' | 'instagram' | 'messenger'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -26,6 +31,8 @@ interface DispatchArgs {
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
   inboundMessageId?: string
+  /** Channel for routing the generated reply. Defaults to WhatsApp for existing callers. */
+  channel?: ReplyChannel
 }
 
 /**
@@ -56,12 +63,14 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    channel = 'whatsapp',
   } = args
+  let creditReservationId: string | null = null
 
   try {
     const db = supabaseAdmin()
 
-    const config = await loadAiConfig(db, accountId)
+    const config = await loadAiAgentForChannel(db, accountId, channel)
     if (!config || !config.autoReplyEnabled) return
 
     // Deterministic, user-configured responders win over the LLM — the
@@ -72,14 +81,16 @@ export async function dispatchInboundToAiReply(
     // avoid double-texting the customer. (Relationship triggers like
     // `first_inbound_message` don't count — they're not per-message
     // auto-responders.)
-    const { data: autoResponders } = await db
-      .from('automations')
-      .select('id')
-      .eq('account_id', accountId)
-      .eq('is_active', true)
-      .in('trigger_type', ['new_message_received', 'keyword_match'])
-      .limit(1)
-    if (autoResponders && autoResponders.length > 0) return
+    if (channel === 'whatsapp') {
+      const { data: autoResponders } = await db
+        .from('automations')
+        .select('id')
+        .eq('account_id', accountId)
+        .eq('is_active', true)
+        .in('trigger_type', ['new_message_received', 'keyword_match'])
+        .limit(1)
+      if (autoResponders && autoResponders.length > 0) return
+    }
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
@@ -118,23 +129,58 @@ export async function dispatchInboundToAiReply(
     // 25 s or when our reply lands, whichever is first, so there's
     // nothing to undo on the handoff / no-text path. Strictly
     // best-effort: a failed indicator must never cost us the reply.
-    if (inboundMessageId) {
+    if (inboundMessageId && channel === 'whatsapp') {
       await showTypingIndicator(db, accountId, inboundMessageId)
     }
 
     // Ground the reply in the account's knowledge base (best-effort).
-    const knowledge = await retrieveKnowledge(
-      db,
-      accountId,
-      config,
-      latestUserMessage(messages),
-    )
+    const tools = config.tools ?? ['knowledge_search', 'human_handoff']
+    const knowledge: string[] = tools.includes('knowledge_search')
+      ? await retrieveKnowledge(db, accountId, config, latestUserMessage(messages))
+      : []
+
+    // The contact profile tool is deliberately read-only and returns only
+    // business context fields. It never exposes internal IDs or credentials.
+    if (tools.includes('contact_profile')) {
+      const { data: profile } = await db
+        .from('contacts')
+        .select('name, company')
+        .eq('account_id', accountId)
+        .eq('id', contactId)
+        .maybeSingle()
+      const facts = [profile?.name && `Name: ${profile.name}`, profile?.company && `Company: ${profile.company}`]
+        .filter(Boolean)
+      if (facts.length) knowledge.unshift(`CRM contact profile\n${facts.join('\n')}`)
+    }
 
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
+      channel,
     })
+
+    if (config.keySource === 'platform') {
+      const reserve = estimateAiCreditReserve({
+        systemPrompt,
+        messages,
+        inputCreditsPerMillion: config.inputCreditsPerMillion ?? 0,
+        outputCreditsPerMillion: config.outputCreditsPerMillion ?? 0,
+      })
+      creditReservationId = await reserveAiCredits(db, accountId, reserve)
+      if (!creditReservationId) {
+        const summary = 'AI auto-reply paused because this workspace has run out of AI credits. Add credits in AI Agents to resume.'
+        const update: Record<string, unknown> = {
+          ai_autoreply_disabled: true,
+          ai_handoff_summary: summary,
+        }
+        if (config.handoffAgentId && !conv.assigned_agent_id) {
+          update.assigned_agent_id = config.handoffAgentId
+        }
+        await db.from('conversations').update(update).eq('id', conversationId)
+        return
+      }
+    }
 
     const { text, handoff, usage } = await generateReply({
       config,
@@ -147,6 +193,40 @@ export async function dispatchInboundToAiReply(
     // swallows its own errors, so the floating promise can't reject.
     // Logged regardless of handoff — the provider call happened either
     // way.
+    const creditsCharged = creditReservationId
+      ? calculateAiCredits({
+          promptTokens: usage?.promptTokens ?? 0,
+          completionTokens: usage?.completionTokens ?? 0,
+          inputCreditsPerMillion: config.inputCreditsPerMillion ?? 0,
+          outputCreditsPerMillion: config.outputCreditsPerMillion ?? 0,
+        }) || estimateAiCreditReserve({
+          systemPrompt,
+          messages,
+          inputCreditsPerMillion: config.inputCreditsPerMillion ?? 0,
+          outputCreditsPerMillion: config.outputCreditsPerMillion ?? 0,
+        })
+      : 0
+    if (creditReservationId) {
+      const settled = await settleAiCredits(db, {
+        reservationId: creditReservationId,
+        accountId,
+        credits: creditsCharged,
+        reason: 'auto_reply',
+      })
+      if (!settled) {
+        await releaseAiCredits(db, creditReservationId)
+        creditReservationId = null
+        const update: Record<string, unknown> = {
+          ai_autoreply_disabled: true,
+          ai_handoff_summary: 'AI auto-reply paused because the available credit balance could not cover this reply. Add credits or assign a human agent.',
+        }
+        if (config.handoffAgentId && !conv.assigned_agent_id) update.assigned_agent_id = config.handoffAgentId
+        await db.from('conversations').update(update).eq('id', conversationId)
+        return
+      }
+      creditReservationId = null
+    }
+
     void logAiUsage(db, {
       accountId,
       conversationId,
@@ -154,6 +234,8 @@ export async function dispatchInboundToAiReply(
       provider: config.provider,
       model: config.model,
       usage,
+      keySource: config.keySource ?? 'byok',
+      creditsCharged,
     })
 
     if (handoff || !text) {
@@ -203,15 +285,28 @@ export async function dispatchInboundToAiReply(
     }
     if (claimed !== true) return // lost the per-conversation cap race
 
-    await engineSendText({
-      accountId,
-      userId: configOwnerUserId,
-      conversationId,
-      contactId,
-      text,
-      aiGenerated: true,
-    })
+    if (channel === 'instagram') {
+      await sendInstagramText(
+        accountId,
+        conversationId,
+        text,
+        configOwnerUserId,
+        { aiGenerated: true },
+      )
+    } else if (channel === 'messenger') {
+      await sendMessengerText(accountId, conversationId, text, configOwnerUserId, { aiGenerated: true })
+    } else {
+      await engineSendText({
+        accountId,
+        userId: configOwnerUserId,
+        conversationId,
+        contactId,
+        text,
+        aiGenerated: true,
+      })
+    }
   } catch (err) {
+    if (creditReservationId) await releaseAiCredits(supabaseAdmin(), creditReservationId)
     console.error('[ai auto-reply] dispatch failed:', err)
   }
 }

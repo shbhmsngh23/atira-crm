@@ -154,13 +154,21 @@ export function validateHeader(
     );
   }
   if (header_media_url) {
-    try {
-      const u = new URL(header_media_url);
-      if (u.protocol !== 'https:' && u.protocol !== 'http:') {
-        throw new Error('header_media_url must use http(s) scheme.');
+    let internalS3Asset = false;
+    if (header_media_url.startsWith('/api/media?')) {
+      const internal = new URL(header_media_url, 'https://atira.invalid');
+      internalS3Asset = internal.searchParams.get('bucket') === 'chat-media' &&
+        /^account-[0-9a-f-]{36}\//i.test(internal.searchParams.get('key') ?? '');
+    }
+    if (!internalS3Asset) {
+      try {
+        const u = new URL(header_media_url);
+        if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+          throw new Error('header_media_url must use http(s) scheme.');
+        }
+      } catch {
+        throw new Error('header_media_url must be a valid URL.');
       }
-    } catch {
-      throw new Error('header_media_url must be a valid URL.');
     }
   }
   return { variableCount: 0 };

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@/lib/backend/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,9 +19,12 @@ import { MessageSquare, CheckCircle, ArrowLeft } from "lucide-react";
 export default function ForgotPasswordPage() {
   const t = useTranslations("ForgotPasswordPage");
   const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [complete, setComplete] = useState(false);
   const supabase = createClient();
 
   const handleReset = async (e: React.FormEvent) => {
@@ -29,14 +32,19 @@ export default function ForgotPasswordPage() {
     setError(null);
     setLoading(true);
 
-    // The emailed link returns to /auth/callback, which exchanges it
-    // for a recovery session and forwards to /reset-password (issue
-    // #592). Supabase must allow this origin under Authentication →
-    // URL Configuration → Redirect URLs, or it silently falls back to
-    // its Site URL; see docs/auth-emails.md.
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent("/reset-password")}`,
-    });
+    if (success) {
+      if (newPassword.length < 8) {
+        setError(t("passwordTooShort"));
+        setLoading(false);
+        return;
+      }
+      const { error } = await supabase.auth.confirmPasswordReset(email, code, newPassword);
+      setLoading(false);
+      if (error) setError(error.message);
+      else setComplete(true);
+      return;
+    }
+    const { error } = await supabase.auth.resetPasswordForEmail(email);
 
     if (error) {
       setError(error.message);
@@ -60,15 +68,19 @@ export default function ForgotPasswordPage() {
               {t("checkEmailTitle")}
             </CardTitle>
             <CardDescription className="text-muted-foreground">
-              {t.rich("checkEmailDesc", {
+              {complete ? t("passwordUpdated") : t.rich("checkEmailDesc", {
                 email,
-                strong: (chunks) => (
-                  <span className="text-foreground">{chunks}</span>
-                ),
+                strong: (chunks) => <span className="text-foreground">{chunks}</span>,
               })}
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {!complete && <form onSubmit={handleReset} className="mb-4 flex flex-col gap-4">
+              {error && <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">{error}</div>}
+              <div className="flex flex-col gap-2"><Label htmlFor="resetCode" className="text-muted-foreground">{t("confirmationCodeLabel")}</Label><Input id="resetCode" autoComplete="one-time-code" inputMode="numeric" value={code} onChange={(event) => setCode(event.target.value)} required className="border-border bg-muted text-foreground" /></div>
+              <div className="flex flex-col gap-2"><Label htmlFor="newPassword" className="text-muted-foreground">{t("newPasswordLabel")}</Label><Input id="newPassword" type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required className="border-border bg-muted text-foreground" /></div>
+              <Button type="submit" disabled={loading} className="w-full bg-primary text-primary-foreground">{loading ? t("saving") : t("resetPassword")}</Button>
+            </form>}
             <Link href="/login">
               <Button
                 variant="outline"

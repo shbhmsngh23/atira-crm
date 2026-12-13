@@ -2,40 +2,28 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Bot, Sparkles, Settings2, BarChart3 } from 'lucide-react';
+import { Bot, Sparkles, Settings2, BarChart3, Users } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { AiPlayground } from '@/components/agents/ai-playground';
 import { AiUsageCard } from '@/components/agents/ai-usage';
 import { AiConfig } from '@/components/settings/ai-config';
 import { useAuth } from '@/hooks/use-auth';
 import { canEditSettings } from '@/lib/auth/roles';
+import { AiAgentsManager } from '@/components/agents/ai-agents-manager';
 
-type Tab = 'playground' | 'setup' | 'usage';
+type Tab = 'agents' | 'playground' | 'setup' | 'usage';
 
 export default function AgentsPage() {
   const t = useTranslations('Agents');
   const { accountRole } = useAuth();
   const canViewUsage = accountRole ? canEditSettings(accountRole) : false;
-  const [tab, setTab] = useState<Tab>('playground');
+  const [tab, setTab] = useState<Tab>('agents');
   const [decided, setDecided] = useState(false);
 
-  // Land first-time users on Setup, returning users on the Playground.
+  // Show the multi-agent workspace first; legacy single-agent setup
+  // remains available in its own tab during migration.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/ai/config');
-        const data = await res.json().catch(() => ({}));
-        if (!cancelled) setTab(data?.configured ? 'playground' : 'setup');
-      } catch {
-        if (!cancelled) setTab('setup');
-      } finally {
-        if (!cancelled) setDecided(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    setDecided(true);
   }, []);
 
   return (
@@ -57,6 +45,9 @@ export default function AgentsPage() {
           className="mt-6"
         >
           <TabsList>
+            <TabsTrigger value="agents">
+              <Users className="mr-1.5 h-4 w-4" /> Agents
+            </TabsTrigger>
             <TabsTrigger value="playground">
               <Sparkles className="mr-1.5 h-4 w-4" /> {t('tabPlayground')}
             </TabsTrigger>
@@ -69,6 +60,10 @@ export default function AgentsPage() {
               </TabsTrigger>
             )}
           </TabsList>
+
+          <TabsContent value="agents" className="mt-4">
+            <AiAgentsManager />
+          </TabsContent>
 
           <TabsContent value="playground" className="mt-4">
             <AiPlayground onGoToSetup={() => setTab('setup')} />

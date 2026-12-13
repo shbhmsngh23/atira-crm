@@ -1,0 +1,6 @@
+FROM postgres:17-alpine
+WORKDIR /app
+COPY database ./database
+COPY supabase/migrations ./supabase/migrations
+RUN chmod 0555 /app/database/apply-aws-migrations.sh
+CMD ["/app/database/apply-aws-migrations.sh"]

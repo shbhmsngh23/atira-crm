@@ -11,7 +11,7 @@
 // ============================================================
 
 import { NextResponse } from 'next/server'
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@/lib/backend/db-types'
 
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import {

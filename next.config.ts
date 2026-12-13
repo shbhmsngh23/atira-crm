@@ -46,18 +46,14 @@ const SECURITY_HEADERS = [
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://connect.facebook.net",
       // Tailwind + inline style attributes on lots of components.
       "style-src 'self' 'unsafe-inline'",
-      // Supabase public-bucket avatars, contact avatars (arbitrary
-      // https URLs paste-able from the UI), OG images, data URLs for
-      // tiny inline assets.
+      // S3 presigned media URLs, contact avatars (arbitrary https URLs
+      // paste-able from the UI), OG images, and inline assets.
       "img-src 'self' data: blob: https:",
-      // Outbound media previews (blob: from MediaRecorder + file picker)
-      // and Supabase public-bucket audio/video the inbox renders.
-      "media-src 'self' blob: https://*.supabase.co",
+      // Outbound media previews and private S3 presigned media URLs.
+      "media-src 'self' blob: https:",
       "font-src 'self' data:",
-      // Supabase REST + realtime (WSS). Meta API calls happen
-      // server-side; the Facebook SDK (Embedded Signup) talks to
-      // facebook.com itself.
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.facebook.com",
+      // AWS backend requests are same-origin; Embedded Signup uses Meta.
+      "connect-src 'self' https://*.facebook.com",
       // Embedded Signup's login dialog and the SDK's helper iframes.
       "frame-src https://*.facebook.com",
       "frame-ancestors 'none'",

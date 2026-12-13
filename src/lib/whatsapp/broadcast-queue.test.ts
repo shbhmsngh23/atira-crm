@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@/lib/backend/db-types';
 
 // ------------------------------------------------------------------
 // Module stubs. Meta, the template lookup, encryption, billing and the

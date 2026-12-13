@@ -117,6 +117,33 @@ charging the workspace; cancel that subscription in Razorpay first.
 Every action is recorded in `admin_audit_log` with who did it and the
 before/after values, and is listed in the workspace's panel.
 
+### Platform AI and prepaid credits
+
+The Admin console also contains **AI provider and credit billing**. A
+platform admin can save an encrypted OpenAI, Anthropic, or Gemini provider
+key for a specific model, enable that model for customer workspaces, and
+set the customer credit rates charged per million input and output tokens.
+Customers can instead use their own provider key; those replies do not
+consume Atira credits. A customer using an Atira model must first buy an
+active credit package from **Agents → AI agents**. The workspace reserves
+an estimated amount before generation, then settles against provider token
+usage. If the balance cannot cover the reservation, the bot pauses on that
+thread and routes it to the configured human handoff target or shared
+queue. `ai_credit_ledger` is the source of truth for purchases and reply
+charges.
+
+Credit values are internal units, not currency or provider tokens. Choose
+rates and package quantities together so each package covers the intended
+usage and your provider costs, taxes, and margin. The Admin console stores
+package prices in INR and converts them to paise for Razorpay. No default
+packages are seeded; create and test them before offering platform AI to
+customers.
+
+For AI credit checkout, configure the same Razorpay credentials above and
+add `payment_link.paid` to the webhook event list. Credit packages are
+credited only from the signed server webhook after the paid amount is
+checked. A browser return to the app is not treated as payment proof.
+
 ## Known limitations
 
 - Changing plans uses Razorpay's in-place subscription update. Razorpay

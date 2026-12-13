@@ -53,7 +53,7 @@ vi.mock('next/server', () => ({
   },
 }))
 
-vi.mock('@supabase/supabase-js', () => ({
+vi.mock('@/lib/backend/db-types', () => ({
   createClient: () => ({
     from(table: string) {
       switch (table) {
@@ -76,21 +76,13 @@ vi.mock('@supabase/supabase-js', () => ({
           }
         case 'conversations':
           // findOrCreateConversation: select().eq().eq().order().limit()
-          return {
-            select: () => ({
-              eq: () => ({
-                eq: () => ({
-                  order: () => ({
-                    limit: () =>
-                      Promise.resolve({
-                        data: [h.state.conversation],
-                        error: null,
-                      }),
-                  }),
-                }),
-              }),
+          const conversationQuery = {
+            eq: () => conversationQuery,
+            order: () => ({
+              limit: () => Promise.resolve({ data: [h.state.conversation], error: null }),
             }),
           }
+          return { select: () => conversationQuery }
         case 'broadcast_recipients':
           // Two chains land here:
           //   flagBroadcastReplyIfAny: select().eq().eq().in().order().limit()
@@ -237,6 +229,26 @@ vi.mock('@supabase/supabase-js', () => ({
         }
       },
     },
+  }),
+}))
+
+// The AWS backend now creates its service-role PostgREST client in this
+// module; re-use the fake database above instead of allowing webhook tests
+// to reach a local or real PostgREST instance.
+vi.mock('@/lib/backend/server', async () => {
+  const db = await import('@/lib/backend/db-types') as unknown as { createClient: () => unknown }
+  return { createAdminClient: db.createClient }
+})
+
+vi.mock('@/lib/storage/aws-s3', () => ({
+  createS3MirrorStorage: () => ({
+    from: (bucket: string) => ({
+      upload: async (path: string, _body: unknown, options: { contentType: string }) => {
+        h.state.storageUploads.push({ bucket, path, options: { contentType: options.contentType } })
+        return { error: h.state.storageUploadError }
+      },
+      getPublicUrl: (path: string) => ({ data: { publicUrl: `https://cdn.test/${bucket}/${path}` } }),
+    }),
   }),
 }))
 

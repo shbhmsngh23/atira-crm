@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/backend/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { requireWithinLimit } from '@/lib/billing/server'
 import { supabaseAdmin } from '@/lib/automations/admin-client'

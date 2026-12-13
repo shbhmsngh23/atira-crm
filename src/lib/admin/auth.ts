@@ -11,10 +11,10 @@
 // Server only.
 // ============================================================
 
-import type { User } from '@supabase/supabase-js';
+import type { User } from '@/lib/backend/db-types';
 
 import { ForbiddenError, UnauthorizedError } from '@/lib/auth/account';
-import { createClient } from '@/lib/supabase/server';
+import { createClient } from '@/lib/backend/server';
 
 export function platformAdminEmails(
   raw: string | undefined = process.env.PLATFORM_ADMIN_EMAILS

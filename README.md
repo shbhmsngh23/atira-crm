@@ -1,8 +1,8 @@
-# Atira CRM — CRM for WhatsApp
+# Atira CRM — WhatsApp + Instagram CRM
 
 > Atira CRM is based on [wacrm](https://github.com/ArnasDon/wacrm) by Arnas Donauskas (MIT License).
 
-> Self-hostable CRM template for WhatsApp® — shared inbox, contacts,
+> Self-hostable CRM for WhatsApp® and Instagram — shared inbox, contacts,
 > sales pipelines, broadcasts, and no-code automations. Fork it, brand
 > it, host it.
 
@@ -15,7 +15,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-violet.svg)](./LICENSE)
 [![CI](https://github.com/shbhmsngh23/atira-crm/actions/workflows/ci.yml/badge.svg)](https://github.com/shbhmsngh23/atira-crm/actions/workflows/ci.yml)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)](https://nextjs.org)
-[![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3ecf8e?logo=supabase)](https://supabase.com)
+[![AWS](https://img.shields.io/badge/AWS-Cognito%20%2B%20RDS%20%2B%20S3-232F3E?logo=amazonaws)](./docs/aws-deployment.md)
 [![Stars](https://img.shields.io/github/stars/shbhmsngh23/atira-crm?style=social)](https://github.com/shbhmsngh23/atira-crm/stargazers)
 
 The marketing site and self-host docs live in a separate repo:
@@ -25,7 +25,7 @@ clone or fork it to run your own CRM.
 
 ## What you get out of the box
 
-- **Shared inbox** on the official WhatsApp Business API — multiple
+- **Shared inbox** on official WhatsApp and Instagram messaging APIs — multiple
   agents working one number, per-conversation assignment, status, and
   notes.
 - **Contacts + tags + custom fields**, CSV import, deduplication.
@@ -61,11 +61,11 @@ clone or fork it to run your own CRM.
 
 This is a **template**, not a product. Forking means you get:
 
-- **Full ownership** — your code, your Supabase project, your domain,
+- **Full ownership** — your code, your AWS account, your domain,
   your data. No SaaS lock-in, no seat pricing, no trust dance.
 - **Full customisation** — add the fields your team needs, remove the
   modules you don't, redesign anything. The stack is boring on
-  purpose (Next.js + Supabase + Tailwind) so the learning curve is
+  purpose (Next.js + AWS + Tailwind) so the learning curve is
   short.
 - **Zero ops to start** — [Hostinger](https://www.hostinger.com/web-apps-hosting?REFERRALCODE=WACRMHOST)
   Managed Node.js deploys a fork in a few clicks. No Docker, no
@@ -84,7 +84,7 @@ in an afternoon and make yours.
 git clone https://github.com/shbhmsngh23/atira-crm.git
 cd atira-crm
 npm install
-cp .env.local.example .env.local   # fill in Supabase + Meta creds
+cp .env.local.example .env.local   # configure AWS Cognito, database and Meta
 npm run dev
 ```
 
@@ -98,62 +98,22 @@ The UI ships in English, Korean, Brazilian Portuguese and Spanish — set
 Prefer containers? See [docs/docker.md](./docs/docker.md) for the
 Dockerfile + Docker Compose setup.
 
-## 🚀 Deploy on Hostinger (recommended)
+## Deploy on AWS
 
-<p align="center">
-  <a href="https://www.hostinger.com/web-apps-hosting?REFERRALCODE=WACRMHOST">
-    <img src="./.github/assets/hostinger-deploy.png" alt="Ship your Node.js app in one click — Deploy to Hostinger" width="1000">
-  </a>
-</p>
-<p align="center">
-  <a href="https://wacrm.tech/docs/deployment-hostinger">
-    <img src="https://img.shields.io/badge/Step--by--step_guide-wacrm.tech%2Fdocs-111?style=for-the-badge" alt="Step-by-step guide" height="44">
-  </a>
-</p>
+The app can run on private ECS Fargate tasks behind an HTTPS Application Load Balancer, with private chat/avatar media in S3 and public flow assets in a separate bucket. The starter CloudFormation template enables health checks, deployment rollback, CloudWatch logs, and Secrets Manager injection. See [`docs/aws-deployment.md`](./docs/aws-deployment.md) for setup.
 
-**wacrm is built to run on [Hostinger](https://www.hostinger.com/web-apps-hosting?REFERRALCODE=WACRMHOST).**
-It's the path we test, document, and recommend — and the fastest way
-to get a production-grade CRM live without owning a VPS or a
-Kubernetes cluster.
-
-### Why Hostinger?
-
-| | |
-|---|---|
-| **One-click Git deploy** | Connect your fork, push to `main`, Hostinger builds and ships it. No SSH, no Docker, no CI to wire up — this repo's own `main` deploys this way. |
-| **Managed Node.js** | Next.js 16 (App Router, server actions, ISR) runs out of the box on [Premium, Business, and Cloud](https://www.hostinger.com/web-apps-hosting?REFERRALCODE=WACRMHOST) shared plans. You don't manage Node versions, processes, or reverse proxies. |
-| **Free SSL + free domain** | Automatic Let's Encrypt on your custom domain (or a free one included with annual plans). HTTPS is on by default — required for the WhatsApp Business webhook. |
-| **Global CDN + LiteSpeed** | Static assets cached at the edge, dynamic routes served from LiteSpeed. Snappy dashboards out of the box, no Cloudflare setup required. |
-| **Env vars + logs in hPanel** | Set `SUPABASE_*`, `WHATSAPP_*`, and `ENCRYPTION_KEY` from the panel — no `.env` on the server. Live application logs in the same UI. |
-| **DDoS protection + daily backups** | Built-in, no add-ons. The webhook endpoint is a public target — having protection at the edge matters. |
-| **Cheaper than a VPS** | Plans start at a few dollars a month — order-of-magnitude less than a comparable managed Node.js host, and you don't pay extra for the database (that's Supabase). |
-| **24/7 human support** | Live chat support in 20+ languages — useful when your CRM is the thing your team relies on to talk to customers. |
-
-### The 60-second version
-
-1. **Fork** this repo on GitHub.
-2. In **hPanel → Websites → Create**, pick **Node.js** and connect
-   your fork.
-3. Paste your Supabase + Meta env vars into hPanel.
-4. Push to `main`. Hostinger builds and serves it. Done.
-
-Full walkthrough with screenshots:
-**[wacrm.tech/docs/deployment-hostinger](https://wacrm.tech/docs/deployment-hostinger)**.
-
-> _Note: wacrm is MIT-licensed and runs anywhere Node.js does
-> (Vercel, Railway, your own VPS). Hostinger is recommended, not
-> required._
+The AWS deployment includes Cognito identity, RDS PostgreSQL, a self-hosted PostgREST compatibility service, S3 media storage, ECS Fargate and an HTTPS load balancer. It starts with an empty database initialized from repository migrations; no Supabase account or external project is required. See [`docs/aws-deployment.md`](./docs/aws-deployment.md) for the deployment plan and current launch limitations.
 
 ## Documentation
 
-Full self-host documentation — Supabase migrations, WhatsApp Business
+Full self-host documentation — database migrations, WhatsApp Business
 API config, and production deploy — lives at
 **[wacrm.tech/docs](https://wacrm.tech/docs)**
 (source: [ArnasDon/wacrm-site](https://github.com/ArnasDon/wacrm-site)).
 
 Key pages:
 - [Getting started](https://wacrm.tech/docs/getting-started)
-- [Supabase setup](https://wacrm.tech/docs/supabase-setup)
+- [AWS deployment](./docs/aws-deployment.md)
 - [WhatsApp setup](https://wacrm.tech/docs/whatsapp-setup)
 - [Environment variables](https://wacrm.tech/docs/environment-variables)
 - [Deploy on Hostinger](https://wacrm.tech/docs/deployment-hostinger)
@@ -164,15 +124,14 @@ Key pages:
   trace id to quote to Meta support
 - [Several WABAs on one deployment](./docs/multi-waba.md) — one Meta
   App or several; how `META_APP_SECRET` takes a comma-separated list
-- [Auth emails](./docs/auth-emails.md) — what Supabase must allow so
-  confirmation and password-reset links come back to *your* domain
-  instead of `localhost:3000`, and how `/auth/callback` handles them
+- [Auth emails](./docs/auth-emails.md) — Cognito email confirmation and password recovery setup
 
 ## Stack
 
 - **App** — Next.js 16 (App Router), React 19, TypeScript, Tailwind v4.
-- **Data** — Supabase (Postgres + Auth + Storage + RLS).
+- **Data and identity** — AWS RDS PostgreSQL with row-level security, Cognito User Pools, and S3. A self-hosted PostgREST sidecar preserves the app query interface.
 - **WhatsApp** — Meta Cloud API (official WhatsApp Business API).
+- **Instagram** — Meta Instagram Messaging API (publishing and advanced capabilities require Meta approval).
 
 ## Contributing
 

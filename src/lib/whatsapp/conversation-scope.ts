@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@/lib/backend/db-types'
 
 // ------------------------------------------------------------
 // Conversation tenancy guard for the service-role send paths.

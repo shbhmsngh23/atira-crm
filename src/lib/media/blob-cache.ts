@@ -25,6 +25,7 @@
 
 /** Prefix of the auth-gated proxy — these need a credentialed fetch. */
 const PROXY_PREFIX = "/api/whatsapp/media/";
+const PRIVATE_S3_MEDIA_PREFIX = "/api/media?";
 
 /**
  * How many blobs to hold. Worst case is a thread that's nothing but
@@ -63,7 +64,7 @@ export class MediaResponseError extends Error {
 
 /** True for inbound media that has to be pulled through our proxy. */
 export function isProxiedMediaUrl(url: string): boolean {
-  return url.startsWith(PROXY_PREFIX);
+  return url.startsWith(PROXY_PREFIX) || url.startsWith(PRIVATE_S3_MEDIA_PREFIX);
 }
 
 function remember(url: string, blob: Blob): void {

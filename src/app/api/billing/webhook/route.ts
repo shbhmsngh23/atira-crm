@@ -34,6 +34,7 @@ interface RazorpayWebhookBody {
   event?: string;
   payload?: {
     subscription?: { entity?: RazorpaySubscriptionEntity };
+    payment_link?: { entity?: { id?: string; status?: string; amount_paid?: number; amount?: number } };
   };
 }
 
@@ -74,6 +75,43 @@ export async function POST(request: Request) {
 
   const entity = body.payload?.subscription?.entity;
   let accountId: string | null = null;
+
+  if (event === 'payment_link.paid') {
+    const paymentLink = body.payload?.payment_link?.entity
+    if (!paymentLink?.id || paymentLink.status !== 'paid') {
+      return NextResponse.json({ error: 'Invalid paid payment link event' }, { status: 400 })
+    }
+    const { data: record, error: recordError } = await admin.from('ai_credit_payment_links')
+      .select('id, account_id, amount_paise, credits, status')
+      .eq('razorpay_payment_link_id', paymentLink.id).maybeSingle()
+    if (recordError) return NextResponse.json({ error: 'Temporary failure' }, { status: 500 })
+    if (!record) {
+      console.error('[billing/webhook] paid AI credit link has no local record:', paymentLink.id)
+      return NextResponse.json({ error: 'Payment link record not found' }, { status: 500 })
+    }
+    if (Number(paymentLink.amount_paid ?? 0) < Number(record.amount_paise)) {
+      console.error('[billing/webhook] paid AI credit link amount mismatch:', paymentLink.id)
+      return NextResponse.json({ error: 'Payment amount mismatch' }, { status: 400 })
+    }
+    accountId = record.account_id
+    if (record.status !== 'paid') {
+      const { error: creditError } = await admin.rpc('credit_ai_account', {
+        p_account_id: record.account_id,
+        p_credits: record.credits,
+        p_reason: 'purchase',
+        p_reference_id: `razorpay:${paymentLink.id}`,
+        p_description: 'Purchased AI credits',
+      })
+      if (creditError) {
+        console.error('[billing/webhook] AI credit grant failed:', creditError)
+        return NextResponse.json({ error: 'Temporary failure' }, { status: 500 })
+      }
+      const { error: updateError } = await admin.from('ai_credit_payment_links')
+        .update({ status: 'paid', paid_at: new Date().toISOString() })
+        .eq('id', record.id)
+      if (updateError) return NextResponse.json({ error: 'Temporary failure' }, { status: 500 })
+    }
+  }
 
   if (entity && event.startsWith('subscription.')) {
     accountId = accountIdFromNotes(entity.notes);

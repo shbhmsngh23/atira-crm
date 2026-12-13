@@ -15,7 +15,7 @@
 // next run. Nothing depends on a browser tab staying open.
 // ============================================================
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@/lib/backend/db-types';
 
 import { PaymentRequiredError } from '@/lib/auth/account';
 import { loadBillingState } from '@/lib/billing/server';

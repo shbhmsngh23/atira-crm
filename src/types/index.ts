@@ -115,6 +115,8 @@ export interface Contact {
   /** WhatsApp username without the leading @. Display only: usernames
    *  are user-changeable, so they must never key a contact. */
   wa_username?: string | null;
+  /** Instagram-scoped user id (IGSID), unique per workspace. */
+  instagram_scoped_user_id?: string | null;
   name?: string;
   email?: string;
   company?: string;
@@ -173,6 +175,8 @@ export interface Conversation {
   user_id: string;
   contact_id: string;
   status: ConversationStatus;
+  /** Originating messaging channel. Existing rows default to WhatsApp. */
+  channel?: 'whatsapp' | 'instagram' | 'messenger';
   assigned_agent_id?: string;
   last_message_text?: string;
   last_message_at?: string;

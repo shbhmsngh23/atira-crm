@@ -23,9 +23,10 @@ popup may ask for it during signup).
 ## Before you can turn it on
 
 Meta only offers Embedded Signup to apps approved as **Tech Providers**
-(or Solution Partners). Meta's requirements change; check its current
-"Become a Tech Provider" and "Embedded Signup" documentation. At the
-time of writing, broadly:
+(or Solution Partners). The current supported implementation is Embedded
+Signup v4; v2 and v3 were deprecated on October 15, 2026. Check Meta's
+current "Become a Tech Provider" and "Embedded Signup" documentation.
+Broadly:
 
 1. Business verification of your Meta Business portfolio.
 2. A Meta app (type Business) with the WhatsApp product, whose webhook
@@ -40,11 +41,15 @@ Start early: review and verification can take weeks.
 ## Setup
 
 1. In the Meta app dashboard, **Facebook Login for Business →
-   Configurations → Create configuration**, choose the WhatsApp
-   Embedded Signup variation, and copy its **Configuration ID**.
-2. In **Facebook Login for Business → Settings**, add your domain under
-   *Allowed domains for the JavaScript SDK* and turn on *Login with the
-   JavaScript SDK*.
+   Configurations → Create from template**, use **WhatsApp embedded
+   sign-up configuration with 60-day expiry token**, and copy its
+   **Configuration ID**. Do not use the v2-only WhatsApp measurement
+   partner template.
+2. In **Facebook Login for Business → Settings**, enable **Client OAuth
+   login**, **Web OAuth login**, **Embedded Browser OAuth Login**,
+   **Login with the JavaScript SDK**, add `https://<your-domain>/` to
+   **Allowed Domains for the JavaScript SDK** and the exact origin to
+   **Valid OAuth Redirect URIs**.
 3. Set the environment variables (see `.env.local.example`):
 
    ```
@@ -53,7 +58,8 @@ Start early: review and verification can take weeks.
    META_EMBEDDED_SIGNUP_CONFIG_ID=<configuration id from step 1>
    ```
 
-4. Redeploy. Admins and owners now see **Connect with Facebook** at the
+4. Subscribe to WhatsApp's `account_update` webhook field, then redeploy.
+   Admins and owners now see **Connect with Facebook** at the
    top of Settings → WhatsApp.
 
 ## When something goes wrong
@@ -67,7 +73,7 @@ Start early: review and verification can take weeks.
   hand.
 - **Saved but not registered**: the number already had a two-step
   verification PIN of its own (common when moving a number from another
-  provider). Enter that PIN in the manual form on the same page, or
-  remove the PIN in WhatsApp Manager and run the signup again.
+  provider). Remove or update that PIN in WhatsApp Manager, disconnect
+  the Atira CRM connection, then run Facebook signup again.
 - The browser console blocks `connect.facebook.net`: an ad or tracker
   blocker. Allow it for your Atira CRM domain.

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { logAiUsage } from './usage'
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@/lib/backend/db-types'
 
 function fakeDb() {
   const insert = vi.fn().mockResolvedValue({ error: null })
@@ -26,6 +26,8 @@ describe('logAiUsage', () => {
       mode: 'auto_reply',
       provider: 'anthropic',
       model: 'claude-x',
+      key_source: 'byok',
+      credits_charged: 0,
       prompt_tokens: 30,
       completion_tokens: 6,
       total_tokens: 36,

@@ -2,9 +2,8 @@
 
 // ============================================================
 // EmbeddedSignupCard — "Connect WhatsApp" through Meta's Embedded
-// Signup popup (Settings → WhatsApp). Renders nothing unless the
-// deployment has Embedded Signup configured (GET
-// /api/whatsapp/embedded-signup) and the viewer can edit settings.
+// Signup popup (Settings → WhatsApp). Shows a clear platform setup state
+// if Embedded Signup is not enabled and is available only to workspace admins.
 //
 // Flow: load Facebook's JS SDK → FB.login with the signup config →
 // the popup posts WA_EMBEDDED_SIGNUP messages naming the WABA and
@@ -16,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Loader2, MessageCircle } from 'lucide-react';
+import { AlertCircle, Loader2, MessageCircle } from 'lucide-react';
 
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
@@ -167,7 +166,9 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
           config_id: settings.configId,
           response_type: 'code',
           override_default_response_type: true,
-          extras: { setup: {}, featureType: '', sessionInfoVersion: '3' },
+          // Meta Embedded Signup v4 no longer uses the v2/v3 session
+          // info version and featureType extras.
+          extras: { setup: {} },
         },
       );
     } catch (err) {
@@ -176,7 +177,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
     }
   }
 
-  if (!settings?.enabled || !canEditSettings) return null;
+  if (!canEditSettings) return null;
 
   return (
     <Card>
@@ -185,11 +186,11 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
         <CardDescription className="text-muted-foreground">{t('embeddedDesc')}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <Button onClick={() => void start()} disabled={busy}>
+        <Button onClick={() => void start()} disabled={busy || !settings?.enabled}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />}
-          {busy ? t('embeddedConnecting') : t('embeddedButton')}
+          {busy ? t('embeddedConnecting') : 'Continue with Facebook'}
         </Button>
-        <p className="text-xs text-muted-foreground">{t('embeddedOr')}</p>
+        {!settings?.enabled && <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-muted-foreground"><AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-500" /><span>Meta sign-in is not enabled yet. Atira CRM is finishing its Facebook Login for Business setup. Once enabled, you will sign in to Facebook and choose your business and WhatsApp number here.</span></div>}
       </CardContent>
     </Card>
   );

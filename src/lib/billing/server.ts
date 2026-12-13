@@ -13,7 +13,7 @@
 // Server only.
 // ============================================================
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@/lib/backend/db-types';
 
 import { PaymentRequiredError } from '@/lib/auth/account';
 import { supabaseAdmin } from '@/lib/flows/admin-client';

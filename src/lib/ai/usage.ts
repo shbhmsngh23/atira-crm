@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@/lib/backend/db-types'
 import type { AiProvider, AiUsage } from './types'
 
 export interface LogAiUsageArgs {
@@ -9,6 +9,8 @@ export interface LogAiUsageArgs {
   mode: 'auto_reply' | 'draft'
   provider: AiProvider
   model: string
+  keySource?: 'byok' | 'platform'
+  creditsCharged?: number
   /** Provider usage; a no-op when null (nothing worth recording). */
   usage: AiUsage | null
 }
@@ -38,6 +40,8 @@ export async function logAiUsage(
       mode: args.mode,
       provider: args.provider,
       model: args.model,
+      key_source: args.keySource ?? 'byok',
+      credits_charged: args.creditsCharged ?? 0,
       prompt_tokens: args.usage.promptTokens,
       completion_tokens: args.usage.completionTokens,
       total_tokens: args.usage.totalTokens,
