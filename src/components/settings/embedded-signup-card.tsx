@@ -148,10 +148,11 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
         registration_error?: string;
       };
       if (!res.ok || typeof payload.success !== 'boolean') throw new Error(payload.error || t('embeddedFailed'));
-      if (payload.success === false && payload.registration_error) {
+      if (payload.success === false) {
         // Saved, but /register failed (e.g. the number already has a
         // two-step PIN of its own). The page below explains next steps.
-        toast.warning(payload.registration_error);
+        toast.warning(payload.registration_error || t("embeddedFailed"));
+        return;
       } else {
         toast.success(t('embeddedSuccess'));
       }

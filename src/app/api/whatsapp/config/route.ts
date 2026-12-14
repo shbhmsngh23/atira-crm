@@ -6,6 +6,9 @@ import { createClient } from '@/lib/backend/server'
 import { getSubscribedApps, verifyPhoneNumber } from '@/lib/whatsapp/meta-api'
 import { explainMetaError, metaErrorPayload } from '@/lib/whatsapp/meta-error-explain'
 import { appSubscriptionState } from '@/lib/whatsapp/waba-pairing'
+import { inspectBusinessToken } from '@/lib/whatsapp/meta-api'
+import { parseAppSecrets } from '@/lib/whatsapp/webhook-signature'
+import { requireUsableSubscription } from '@/lib/billing/server'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { saveWhatsAppConnection } from '@/lib/whatsapp/connect'
 
@@ -221,7 +224,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({error: 'Test mode cannot replace another number.'}, {status: 409})
       if (!body.waba_id || body.pin) return NextResponse.json({error: 'Select a test account without a PIN.'}, {status: 400})
     }
-    return await saveWhatsAppConnection(supabase, userId, accountId, body, {testOnly: body.testOnly === true})
+    await requireUsableSubscription({supabase, accountId})
+    const appId = process.env.META_APP_ID?.trim()
+    const appSecret = parseAppSecrets(process.env.META_APP_SECRET)[0]
+    if (!appId || !appSecret || !body.waba_id) return NextResponse.json({error:'WhatsApp Business authorization is required.'},{status:400})
+    const grant = await inspectBusinessToken({appId,appSecret,inputToken:body.access_token}).catch(()=>null)
+    if (!grant) return NextResponse.json({error:'Meta could not verify this app authorization.'},{status:400})
+    return await saveWhatsAppConnection(supabase, userId, accountId, body, {grant,testOnly: body.testOnly === true})
   } catch (error) { return toErrorResponse(error) }
 }
 

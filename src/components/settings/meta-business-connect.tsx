@@ -173,8 +173,8 @@ export function MetaBusinessConnect({ onConnected }: { onConnected?: () => void 
 
   return <Card className="mb-4">
     <CardHeader>
-      <CardTitle className="flex items-center gap-2"><MessageCircle className="size-5" />Connect Instagram and Facebook assets</CardTitle>
-      <CardDescription>Sign in with Facebook to choose the Instagram account and Facebook Page Meta shares with this workspace. WhatsApp uses its separate Embedded Signup flow in Settings → WhatsApp.</CardDescription>
+      <CardTitle className="flex items-center gap-2"><MessageCircle className="size-5" />Connect your Meta business</CardTitle>
+      <CardDescription>Sign in with Facebook to choose your Page, Instagram account and any available WhatsApp number. If your number is missing, use WhatsApp Embedded Signup.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
       {!choices ? <>
@@ -189,7 +189,7 @@ export function MetaBusinessConnect({ onConnected }: { onConnected?: () => void 
           {picker('instagram', 'Instagram account', Camera)}
           {picker('messenger', 'Facebook Page', Send)}
         </div>
-        <p className="text-xs text-muted-foreground">This workspace currently supports one connected asset per channel. You can skip a channel and connect it later. WhatsApp connection is completed separately through Meta’s WhatsApp signup flow.</p>
+        <p className="text-xs text-muted-foreground">This workspace currently supports one connected asset per channel. You can skip a channel and connect it later. Only the assets selected here will be connected.</p>
         <div className="flex gap-2">
           <Button onClick={() => void connectSelected()} disabled={busy || !selected.whatsapp && !selected.instagram && !selected.messenger}>
             {busy && <Loader2 className="mr-2 size-4 animate-spin" />}Connect selected assets

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { requireUsableSubscription } from '@/lib/billing/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { isAllowedAppOrigin } from '@/lib/backend/origin'
@@ -8,6 +9,7 @@ import { decrypt, encrypt } from '@/lib/whatsapp/encryption'
 import { parseAppSecrets } from '@/lib/whatsapp/webhook-signature'
 import {
   debugTokenScopes,
+  inspectBusinessToken,
   exchangeSignupCode,
   GRAPH_API_VERSION,
   listWabaPhoneNumbers,
@@ -77,6 +79,7 @@ export async function POST(request: NextRequest) {
   try {
     if (!isAllowedAppOrigin(request)) return NextResponse.json({ error: 'Origin is not allowed.' }, { status: 403 })
     const ctx = await requireRole('admin')
+    await requireUsableSubscription(ctx)
     const limit = await checkRateLimit(`meta-business-connect:${ctx.userId}`, RATE_LIMITS.adminAction)
     if (!limit.success) return rateLimitResponse(limit)
     const credentials = config()
@@ -155,6 +158,7 @@ export async function PUT(request: NextRequest) {
   try {
     if (!isAllowedAppOrigin(request)) return NextResponse.json({ error: 'Origin is not allowed.' }, { status: 403 })
     const ctx = await requireRole('admin')
+    await requireUsableSubscription(ctx)
     const limit = await checkRateLimit(`meta-business-connect:${ctx.userId}`, RATE_LIMITS.adminAction)
     if (!limit.success) return rateLimitResponse(limit)
     const value = request.cookies.get(COOKIE)?.value
@@ -173,15 +177,15 @@ export async function PUT(request: NextRequest) {
       try {
         const credentials = config()
         if (!credentials) throw new Error('Unified Meta Business Login is not configured.')
-        const scopes = await debugTokenScopes({ appId: credentials.appId, appSecret: credentials.appSecret, inputToken: pending.accessToken })
-        const availableWabas = new Set(wabaIdsFromScopes(scopes))
+        const grant = await inspectBusinessToken({ appId: credentials.appId, appSecret: credentials.appSecret, inputToken: pending.accessToken })
+        const availableWabas = new Set(wabaIdsFromScopes(grant.granular_scopes ?? []))
         if (pending.eventWabaId) availableWabas.add(pending.eventWabaId)
         if (!selectedWaba || !availableWabas.has(selectedWaba)) throw new Error('Choose a WhatsApp business account returned by Meta.')
         const phone = (await listWabaPhoneNumbers({ wabaId: selectedWaba, accessToken: pending.accessToken })).find((item) => item.id === ids.whatsapp)
         if (!phone) throw new Error('Choose a WhatsApp number returned by the selected Meta business account.')
         const result = await saveWhatsAppConnection(ctx.supabase, ctx.userId, ctx.accountId, {
           phone_number_id: phone.id, waba_id: selectedWaba, access_token: pending.accessToken, pin: generateRegistrationPin(),
-        }, { storePin: true })
+        }, { storePin: true, grant })
         const payload = await result.json() as { success?: boolean; error?: string; registration_error?: string }
         if (!result.ok) throw new Error(payload.error || 'WhatsApp could not be connected.')
         results.whatsapp = { success: payload.success !== false, error: payload.registration_error, name: phone.display_phone_number || phone.verified_name || phone.id }

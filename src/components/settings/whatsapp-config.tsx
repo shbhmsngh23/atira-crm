@@ -154,7 +154,7 @@ export function WhatsAppConfig() {
           } else {
             setConnectionStatus('disconnected');
             setResetReason(payload.needs_reset ? 'token_corrupted' : payload.reason === 'meta_api_error' ? 'meta_api_error' : null);
-            setStatusMessage(payload.message || '');
+            setStatusMessage(payload.meta?.code === 190 ? 'WhatsApp authorization expired or was revoked. Continue with Facebook below to reconnect the same account and number.' : payload.message || '');
             setStatusMeta(payload.meta ?? null);
             setWabaSubscription(null);
           }
@@ -238,7 +238,7 @@ export function WhatsAppConfig() {
       } else {
         setConnectionStatus('disconnected');
         setResetReason(payload.needs_reset ? 'token_corrupted' : payload.reason === 'meta_api_error' ? 'meta_api_error' : null);
-        setStatusMessage(payload.message || '');
+        setStatusMessage(payload.meta?.code === 190 ? 'WhatsApp authorization expired or was revoked. Continue with Facebook below to reconnect the same account and number.' : payload.message || '');
         setStatusMeta(payload.meta ?? null);
         setWabaSubscription(null);
         toast.error(payload.message || t('apiConnectionFailed'), { duration: 10000 });
@@ -435,7 +435,7 @@ export function WhatsAppConfig() {
                   : wabaSubscription.error}
             </p>
           )}
-          {connectionStatus !== 'connected' && statusMeta && renderMetaDetails(statusMeta)}
+          {connectionStatus !== 'connected' && statusMeta && statusMeta.code !== 190 && renderMetaDetails(statusMeta)}
         </Alert>
 
         {/* Registration Status — the "is it actually live?" check.
@@ -443,7 +443,7 @@ export function WhatsAppConfig() {
             without a successful /register call the number won't
             receive inbound events. Surface this dimension separately
             so users don't trust a misleading green banner. */}
-        {config && (
+        {config && connectionStatus === 'connected' && (
           <Alert
             className={
               isRegistered

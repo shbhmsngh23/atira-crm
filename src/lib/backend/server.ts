@@ -40,7 +40,17 @@ export function createAdminClient() {
   const secret = process.env.POSTGREST_JWT_SECRET;
   if (!secret || secret.length < 32) throw new Error("POSTGREST_JWT_SECRET is not configured.");
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const signingInput = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ role: "service_role", sub: "00000000-0000-0000-0000-000000000000", iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 300 })}`;
-  const token = `${signingInput}.${createHmac("sha256", secret).update(signingInput).digest("base64url")}`;
-  return new PostgrestClient(POSTGREST_URL, { headers: { Authorization: `Bearer ${token}` } });
+  // The worker reuses this client across webhook and billing requests.
+  // Issue a short-lived credential at dispatch, including for delayed queries.
+  return new PostgrestClient(POSTGREST_URL, {
+    fetch: async (input, init) => {
+      const target = new URL(input instanceof Request ? input.url : String(input));
+      if (target.origin !== new URL(POSTGREST_URL).origin) throw new Error("Unexpected database host");
+      const headers = new Headers(init?.headers);
+      const signingInput = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ role: "service_role", sub: "00000000-0000-0000-0000-000000000000", iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 300 })}`;
+      const token = `${signingInput}.${createHmac("sha256", secret).update(signingInput).digest("base64url")}`;
+      headers.set("Authorization", "Bearer " + token);
+      return fetch(input, { ...init, headers, redirect: "error", cache: "no-store" });
+    },
+  });
 }

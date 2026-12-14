@@ -1,4 +1,4 @@
-import { isMetaTestNumber } from './sender'
+import { isMetaTestNumber, businessGrantError } from './sender'
 // ============================================================
 // Save a WhatsApp connection for an account: validate the ids, verify
 // the number with Meta, register it (when a PIN is given), subscribe
@@ -72,7 +72,7 @@ export async function saveWhatsAppConnection(
   userId: string,
   accountId: string,
   body: WhatsAppConnectionInput,
-  options: { storePin?: boolean; testOnly?: boolean } = {},
+  options: { storePin?: boolean; testOnly?: boolean; grant?: import("./meta-api").BusinessTokenInfo } = {},
 ): Promise<NextResponse> {
   const { phone_number_id, waba_id, access_token, verify_token, pin } = body
 
@@ -165,6 +165,12 @@ export async function saveWhatsAppConnection(
     return NextResponse.json({ error: 'Only Meta test numbers are allowed here.' }, { status: 400 })
   }
 
+  const sandbox = isMetaTestNumber(phoneInfo, phone_number_id)
+  if (options.storePin || options.grant) {
+    const error = businessGrantError(options.grant, waba_id ?? '', sandbox)
+    if (error) return NextResponse.json({ error }, { status: 409 })
+  }
+
   // The number resolves — now make sure it lives under the WABA the
   // user typed. A foreign-but-valid WABA ID used to save fine and
   // subscribe the *wrong* account, surfacing days later as a webhook
@@ -250,7 +256,7 @@ export async function saveWhatsAppConnection(
   // is not a failure, just an incomplete-but-valid save.
   let registrationSkipped = false
 
-  const needsRegistration = !sameNumber || (!options.storePin && Boolean(pin))
+  const needsRegistration = !sandbox && (!sameNumber || (!options.storePin && Boolean(pin)))
   if (needsRegistration) {
     if (!pin) {
       // No PIN provided. Meta TEST numbers (Developer Console) are

@@ -325,20 +325,38 @@ export interface DebugTokenScope {
  * with the app's own token. Used when the signup popup didn't report
  * which WABA the customer picked.
  */
-export async function debugTokenScopes(args: {
+export type BusinessTokenInfo = {
+  app_id?: string
+  is_valid?: boolean
+  expires_at?: number
+  data_access_expires_at?: number
+  scopes?: string[]
+  granular_scopes?: DebugTokenScope[]
+}
+
+export async function debugTokenScopes(args: {appId:string; appSecret:string; inputToken:string}) {
+  return (await inspectBusinessToken(args)).granular_scopes ?? []
+}
+
+export async function inspectBusinessToken(args: {
   appId: string
   appSecret: string
   inputToken: string
-}): Promise<DebugTokenScope[]> {
+}): Promise<BusinessTokenInfo> {
   const url = new URL(`${META_API_BASE}/debug_token`)
   url.searchParams.set('input_token', args.inputToken)
-  url.searchParams.set('access_token', `${args.appId}|${args.appSecret}`)
-  const response = await fetch(url, { cache: 'no-store' })
+  const response = await fetch(url, {
+    cache: 'no-store', signal: AbortSignal.timeout(8000),
+    headers: { Authorization: 'Bearer ' + args.appId + '|' + args.appSecret },
+  })
   if (!response.ok) {
     await throwMetaError(response, `Meta debug_token failed: ${response.status}`)
   }
-  const data = (await response.json()) as { data?: { granular_scopes?: DebugTokenScope[] } }
-  return data.data?.granular_scopes ?? []
+  const data = (await response.json()) as { data?: BusinessTokenInfo }
+  if (!data.data?.is_valid || String(data.data.app_id) !== args.appId) {
+    throw new Error('The authorization is invalid for this Meta app. Sign in with Facebook again.')
+  }
+  return data.data
 }
 
 export interface GetSubscribedAppsArgs {

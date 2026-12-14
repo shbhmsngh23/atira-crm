@@ -9,7 +9,9 @@
 //          register, subscribe, save). Admin+.
 // ============================================================
 
-import { NextResponse } from 'next/server'
+import { isAllowedAppOrigin } from '@/lib/backend/origin'
+import { requireUsableSubscription } from '@/lib/billing/server'
+import { NextRequest, NextResponse } from 'next/server'
 
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
@@ -24,7 +26,7 @@ import {
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
   GRAPH_API_VERSION,
-  debugTokenScopes,
+  inspectBusinessToken,
   exchangeSignupCode,
   listWabaPhoneNumbers,
 } from '@/lib/whatsapp/meta-api'
@@ -51,9 +53,11 @@ function metaError(err: unknown, message: string) {
   return NextResponse.json({ error: `${message}: ${detail}` }, { status: 400 })
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
+    if (!isAllowedAppOrigin(request)) return NextResponse.json({error:'Origin not allowed'}, {status:403})
     const ctx = await requireRole('admin')
+    await requireUsableSubscription(ctx)
 
     const limit = await checkRateLimit(`embedded-signup:${ctx.userId}`, RATE_LIMITS.adminAction)
     if (!limit.success) return rateLimitResponse(limit)
@@ -81,20 +85,17 @@ export async function POST(request: Request) {
       return metaError(err, 'Meta rejected the signup code')
     }
 
+    let grant
+    try {
+      grant = await inspectBusinessToken({appId: config.appId, appSecret: config.appSecret, inputToken: accessToken})
+    } catch {
+      return NextResponse.json({error:'Meta could not verify the business authorization. Sign in with Facebook again.'}, {status:400})
+    }
     let wabaId = parsed.wabaId
     if (!wabaId) {
-      try {
-        const scopes = await debugTokenScopes({
-          appId: config.appId,
-          appSecret: config.appSecret,
-          inputToken: accessToken,
-        })
-        const picked = pickSingle(wabaIdsFromScopes(scopes), 'WhatsApp Business Account')
-        if ('error' in picked) return NextResponse.json({ error: picked.error }, { status: 400 })
-        wabaId = picked.value
-      } catch (err) {
-        return metaError(err, "Couldn't read which WhatsApp Business Account was shared")
-      }
+      const picked = pickSingle(wabaIdsFromScopes(grant.granular_scopes ?? []), 'WhatsApp Business Account')
+      if ('error' in picked) return NextResponse.json({ error: picked.error }, { status: 400 })
+      wabaId = picked.value
     }
 
     let phoneNumberId = parsed.phoneNumberId
@@ -131,7 +132,7 @@ export async function POST(request: Request) {
       ctx.userId,
       ctx.accountId,
       { phone_number_id: phoneNumberId, waba_id: wabaId, access_token: accessToken, pin },
-      { storePin: true },
+      { storePin: true, grant },
     )
   } catch (err) {
     return toErrorResponse(err)

@@ -89,7 +89,15 @@ function SignupPageInner() {
     const { error } = await supabase.auth.confirmSignUp(email, confirmationCode);
     setLoading(false);
     if (error) setError(error.message);
-    else setConfirmed(true);
+    else {
+      setConfirmed(true);
+      const login = await supabase.auth.signInWithPassword({ email, password });
+      if (!login.error) {
+        window.location.assign(inviteToken ? "/join/" + encodeURIComponent(inviteToken) : "/onboarding");
+      } else {
+        setError("Email verified. Sign in to continue.");
+      }
+    }
   };
 
   if (success) {
@@ -119,7 +127,7 @@ function SignupPageInner() {
               </div>
               <Button type="submit" disabled={loading} className="w-full bg-primary text-primary-foreground">{loading ? t("verifying") : t("verifyCode")}</Button>
             </form>}
-            <Link href={inviteToken ? `/login?invite=${encodeURIComponent(inviteToken)}` : "/login"}>
+            <Link href={inviteToken ? `/login?invite=${encodeURIComponent(inviteToken)}` : confirmed ? "/login?setup=1" : "/login"}>
               <Button variant="outline" className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground">{t("backToSignIn")}</Button>
             </Link>
           </CardContent>
