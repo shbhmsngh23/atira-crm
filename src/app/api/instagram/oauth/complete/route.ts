@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Connect the Facebook Page linked to this Instagram account first, then reconnect Instagram." }, { status: 409 });
     }
     const pageAccessToken = decrypt(pageConfig.access_token);
-    const binding = await getInstagramPageBinding(pageConfig.page_id, pageAccessToken);
+    const binding = await getInstagramPageBinding(pageConfig.page_id, pending.accessToken);
     if (binding.instagramAccount?.id !== instagramAccountId) {
       return NextResponse.json({ error: "The connected Facebook Page is not linked to the selected Instagram professional account. Connect the matching Page first." }, { status: 409 });
     }

@@ -27,7 +27,7 @@ export async function GET() {
     const pageToken = decrypt(page.access_token);
     const [identity, binding, fields] = await Promise.all([
       getInstagramIdentity(instagram.instagram_account_id, decrypt(instagram.access_token)),
-      getInstagramPageBinding(page.page_id, pageToken),
+      getInstagramPageBinding(page.page_id, decrypt(instagram.access_token)),
       getInstagramPageWebhookFields(page.page_id, pageToken),
     ]);
     return NextResponse.json({

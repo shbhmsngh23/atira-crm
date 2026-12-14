@@ -40,10 +40,10 @@ export async function listAssignedInstagramAccounts(accessToken: string): Promis
   return (result.data ?? []).filter((item) => typeof item.id === "string" && /^\d+$/.test(item.id));
 }
 
-export async function getInstagramPageBinding(pageId: string, pageAccessToken: string): Promise<InstagramPageBinding> {
+export async function getInstagramPageBinding(pageId: string, userAccessToken: string): Promise<InstagramPageBinding> {
   const url = new URL(`https://${GRAPH_HOST}/${GRAPH_VERSION}/${encodeURIComponent(pageId)}`);
   url.searchParams.set("fields", "id,instagram_business_account{id,username}");
-  const page = await graphRequest(url, pageAccessToken) as {
+  const page = await graphRequest(url, userAccessToken) as {
     id?: string;
     instagram_business_account?: InstagramIdentity;
   };

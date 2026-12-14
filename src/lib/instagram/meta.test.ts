@@ -11,13 +11,13 @@ describe("Instagram Page messaging setup", () => {
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const binding = await getInstagramPageBinding("page-123", "page-token");
+    const binding = await getInstagramPageBinding("page-123", "user-token");
 
     expect(binding.instagramAccount).toEqual({ id: "ig-456", username: "example" });
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(String(url)).toContain("/page-123?");
     expect(url.searchParams.get("fields")).toBe("id,instagram_business_account{id,username}");
-    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer page-token");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer user-token");
   });
 
   it("subscribes the Page (not the Instagram account ID) to messaging events", async () => {
