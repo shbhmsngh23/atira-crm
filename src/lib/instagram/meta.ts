@@ -8,6 +8,12 @@ export interface InstagramIdentity {
   username?: string;
 }
 
+export interface InstagramMessagingUserProfile {
+  name?: string;
+  username?: string;
+  profile_pic?: string;
+}
+
 export interface InstagramPageBinding {
   pageId: string;
   instagramAccount?: InstagramIdentity;
@@ -33,6 +39,69 @@ export async function getInstagramIdentity(instagramAccountId: string, accessTok
   const identity = await graphRequest(url, accessToken) as InstagramIdentity;
   if (identity.id !== instagramAccountId) throw new Error("Meta returned a different Instagram account than the one selected.");
   return identity;
+}
+
+/** Read the customer identity exposed by Meta's Instagram Messaging User Profile API. */
+export async function getInstagramMessagingUserProfile(
+  instagramScopedUserId: string,
+  accessToken: string,
+): Promise<InstagramMessagingUserProfile> {
+  if (!/^\d+$/.test(instagramScopedUserId)) throw new Error("Instagram sender ID is invalid.");
+  const url = new URL(`https://${GRAPH_HOST}/${GRAPH_VERSION}/${encodeURIComponent(instagramScopedUserId)}`);
+  url.searchParams.set("fields", "name,username,profile_pic");
+  const profile = await graphRequest(url, accessToken) as InstagramMessagingUserProfile & { id?: string };
+  if (profile.id && profile.id !== instagramScopedUserId) throw new Error("Meta returned a different Instagram sender.");
+  return {
+    name: typeof profile.name === "string" ? profile.name.trim() || undefined : undefined,
+    username: typeof profile.username === "string" ? profile.username.replace(/^@/, "").trim() || undefined : undefined,
+    profile_pic: typeof profile.profile_pic === "string" ? profile.profile_pic : undefined,
+  };
+}
+
+/**
+ * Download a profile photo only from Meta-owned media hosts. The URL is
+ * short-lived, so callers should persist the bytes in the account's S3 media
+ * bucket instead of saving Meta's expiring URL in contacts.avatar_url.
+ */
+export async function downloadInstagramProfilePicture(profilePicUrl: string): Promise<{ body: Uint8Array; contentType: string } | null> {
+  let parsed: URL;
+  try { parsed = new URL(profilePicUrl); } catch { return null; }
+  const isMetaMediaHost = (hostname: string) =>
+    hostname === "fbcdn.net" || hostname.endsWith(".fbcdn.net") ||
+    hostname === "cdninstagram.com" || hostname.endsWith(".cdninstagram.com") ||
+    hostname === "fbsbx.com" || hostname.endsWith(".fbsbx.com");
+  if (parsed.protocol !== "https:" || !isMetaMediaHost(parsed.hostname)) return null;
+
+  let response: Response | undefined;
+  for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
+    response = await fetch(parsed, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(8_000) });
+    if (![301, 302, 303, 307, 308].includes(response.status)) break;
+    const location = response.headers.get("location");
+    if (!location || redirectCount === 3) return null;
+    try { parsed = new URL(location, parsed); } catch { return null; }
+    if (parsed.protocol !== "https:" || !isMetaMediaHost(parsed.hostname)) return null;
+  }
+  if (!response?.ok || !isMetaMediaHost(new URL(response.url || parsed.href).hostname)) return null;
+  const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "";
+  if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) return null;
+  const length = Number(response.headers.get("content-length") || 0);
+  if (length > 2 * 1024 * 1024) return null;
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 2 * 1024 * 1024) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  if (!size) return null;
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return { body, contentType };
 }
 
 export async function listAssignedInstagramAccounts(accessToken: string): Promise<InstagramIdentity[]> {

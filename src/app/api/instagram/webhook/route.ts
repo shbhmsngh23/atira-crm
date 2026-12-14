@@ -6,12 +6,68 @@ import { verifyMetaWebhookChallenge } from '@/lib/whatsapp/webhook-verification'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { loadBillingState } from '@/lib/billing/server'
 import { PaymentRequiredError } from '@/lib/auth/account'
+import { getInstagramMessagingUserProfile, downloadInstagramProfilePicture, type InstagramMessagingUserProfile } from '@/lib/instagram/meta'
+import { putMediaObject, mediaRouteUrl } from '@/lib/storage/aws-s3'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
 
 function admin() {
   return createAdminClient()
+}
+
+/** Best-effort enrichment runs after the webhook is acknowledged. */
+async function enrichInstagramContact(accountId: string, contactId: string, senderId: string) {
+  const client = admin()
+  const [{ data: contact, error: contactError }, { data: instagram, error: instagramError }, { data: page }] = await Promise.all([
+    client.from('contacts').select('name, avatar_url').eq('id', contactId).eq('account_id', accountId).maybeSingle(),
+    client.from('instagram_config').select('access_token').eq('account_id', accountId).eq('status', 'connected').maybeSingle(),
+    client.from('messenger_config').select('access_token').eq('account_id', accountId).eq('status', 'connected').maybeSingle(),
+  ])
+  // The Page token is the preferred credential for Instagram Messaging's
+  // scoped-user profile endpoint. Do not require a separately stored
+  // Instagram token when the connected Page already has a usable token.
+  if (contactError || instagramError || !contact || (!page?.access_token && !instagram?.access_token)) return
+
+  let profile: InstagramMessagingUserProfile | undefined
+  try {
+    // Instagram Messaging's user profile endpoint accepts the Page token.
+    // Fall back to the connected Instagram token for accounts where the
+    // business login configuration granted the profile permission there.
+    const tokens = [page?.access_token, instagram?.access_token].filter((value): value is string => Boolean(value))
+    let failure: unknown
+    for (const encrypted of tokens) {
+      try { profile = await getInstagramMessagingUserProfile(senderId, decrypt(encrypted)); break }
+      catch (error) { failure = error }
+    }
+    if (!profile) throw failure || new Error('No usable Meta token for Instagram user profile lookup.')
+  } catch (error) {
+    console.warn('[instagram webhook] profile lookup unavailable', { accountSuffix: accountId.slice(-4), code: error instanceof Error ? error.name : 'unknown' })
+    return
+  }
+
+  const patch: Record<string, string> = {}
+  const fallbackName = `Instagram user ${senderId.slice(-6)}`
+  if ((!contact.name || contact.name === fallbackName) && (profile.username || profile.name)) {
+    patch.name = profile.username ? `@${profile.username}` : profile.name!
+  }
+  if (!contact.avatar_url && profile.profile_pic) {
+    try {
+      const image = await downloadInstagramProfilePicture(profile.profile_pic)
+      if (image) {
+        const extension = image.contentType === 'image/png' ? 'png' : image.contentType === 'image/webp' ? 'webp' : 'jpg'
+        const key = `account-${accountId}/contact-avatars/instagram/${contactId}.${extension}`
+        await putMediaObject({ bucket: 'chat-media', key, body: image.body, contentType: image.contentType })
+        patch.avatar_url = mediaRouteUrl('chat-media', key)
+      }
+    } catch (error) {
+      console.warn('[instagram webhook] profile picture cache failed', { accountSuffix: accountId.slice(-4), code: error instanceof Error ? error.name : 'unknown' })
+    }
+  }
+  if (Object.keys(patch).length) {
+    const { error } = await client.from('contacts').update(patch).eq('id', contactId).eq('account_id', accountId)
+    if (error) console.error('[instagram webhook] profile enrichment failed', { code: error.code || 'unknown' })
+  }
 }
 
 export async function GET(request: Request) {
@@ -102,25 +158,30 @@ export async function POST(request: Request) {
       const contactId = contact.id
       const userId = config.user_id
       after(async () => {
-        try {
-          const { plan, usable } = await loadBillingState(
-            client as unknown as Parameters<typeof loadBillingState>[0],
-            accountId,
-          )
-          if (!usable || !plan.feature_ai) return
-        } catch (error) {
-          if (error instanceof PaymentRequiredError) return
-          // Match the WhatsApp webhook's fail-open behavior for a billing
-          // lookup outage; the AI account-level toggle remains authoritative.
-          console.error('[instagram webhook] AI entitlement lookup failed:', error)
-        }
-        await dispatchInboundToAiReply({
-          accountId,
-          conversationId,
-          contactId,
-          configOwnerUserId: userId,
-          channel: 'instagram',
-        })
+        await Promise.allSettled([
+          enrichInstagramContact(accountId, contactId, senderId),
+          (async () => {
+            try {
+              const { plan, usable } = await loadBillingState(
+                client as unknown as Parameters<typeof loadBillingState>[0],
+                accountId,
+              )
+              if (!usable || !plan.feature_ai) return
+            } catch (error) {
+              if (error instanceof PaymentRequiredError) return
+              // Match the WhatsApp webhook's fail-open behavior for a billing
+              // lookup outage; the AI account-level toggle remains authoritative.
+              console.error('[instagram webhook] AI entitlement lookup failed:', error)
+            }
+            await dispatchInboundToAiReply({
+              accountId,
+              conversationId,
+              contactId,
+              configOwnerUserId: userId,
+              channel: 'instagram',
+            })
+          })(),
+        ])
       })
     }
   }

@@ -1,9 +1,42 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getInstagramPageBinding, subscribeInstagramMessages } from "./meta";
+import { downloadInstagramProfilePicture, getInstagramMessagingUserProfile, getInstagramPageBinding, subscribeInstagramMessages } from "./meta";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Instagram Page messaging setup", () => {
+  it("reads the messaging sender username and profile picture using the scoped sender id", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "17841400000000001",
+      name: "Test Customer",
+      username: "test_customer",
+      profile_pic: "https://lookaside.fbsbx.com/profile.jpg",
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const profile = await getInstagramMessagingUserProfile("17841400000000001", "page-token");
+
+    expect(profile).toEqual({ name: "Test Customer", username: "test_customer", profile_pic: "https://lookaside.fbsbx.com/profile.jpg" });
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(String(url)).toContain("/17841400000000001?");
+    expect(url.searchParams.get("fields")).toBe("name,username,profile_pic");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer page-token");
+  });
+
+  it("only downloads bounded images from Meta-owned profile media hosts", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), {
+      status: 200,
+      headers: { "Content-Type": "image/jpeg", "Content-Length": "3" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const image = await downloadInstagramProfilePicture("https://lookaside.fbsbx.com/profile.jpg");
+    const blocked = await downloadInstagramProfilePicture("https://example.com/profile.jpg");
+
+    expect(image).toEqual({ body: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" });
+    expect(blocked).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("resolves the Instagram professional account linked to a Facebook Page", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       id: "page-123",
