@@ -34,7 +34,10 @@ export async function GET() {
       connected: true,
       username: identity.username ?? instagram.username,
       facebookPage: page.page_name,
-      pageLinkedToInstagram: binding.instagramAccount?.id === instagram.instagram_account_id,
+      pageLinkedToInstagram: binding.instagramAccount
+        ? binding.instagramAccount.id === instagram.instagram_account_id
+        : null,
+      pageLinkCheck: binding.instagramAccount ? "verified" : "not_exposed_by_current_meta_permissions",
       pageWebhookSubscribedToMessages: fields.includes("messages"),
       pageWebhookFields: fields,
     });

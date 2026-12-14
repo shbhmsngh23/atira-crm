@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     }
     const pageAccessToken = decrypt(pageConfig.access_token)
     const binding = await getInstagramPageBinding(pageConfig.page_id, accessToken)
-    if (binding.instagramAccount?.id !== instagramAccountId) {
+    if (binding.instagramAccount && binding.instagramAccount.id !== instagramAccountId) {
       return NextResponse.json({ error: 'The connected Facebook Page is not linked to the selected Instagram professional account. Connect the matching Page first.' }, { status: 409 })
     }
     await subscribeInstagramMessages(pageConfig.page_id, pageAccessToken)
