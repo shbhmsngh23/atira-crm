@@ -31,14 +31,35 @@ type InstagramPayload = { object?: string; entry?: Array<{ id?: string; messagin
 
 export async function POST(request: Request) {
   const raw = await request.text()
-  if (!verifyMetaWebhookSignature(raw, request.headers.get('x-hub-signature-256'))) return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
+  if (!verifyMetaWebhookSignature(raw, request.headers.get('x-hub-signature-256'))) {
+    console.warn('[instagram webhook] rejected request: signature verification failed')
+    return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
+  }
   let payload: InstagramPayload
-  try { payload = JSON.parse(raw) as InstagramPayload } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }) }
-  if (payload.object !== 'instagram' || !Array.isArray(payload.entry)) return NextResponse.json({ received: true })
+  try { payload = JSON.parse(raw) as InstagramPayload } catch {
+    console.warn('[instagram webhook] rejected request: signed payload was invalid JSON')
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
+  }
+  if (payload.object !== 'instagram' || !Array.isArray(payload.entry)) {
+    console.info('[instagram webhook] acknowledged unrelated payload', { object: payload.object || 'missing' })
+    return NextResponse.json({ received: true })
+  }
+  const eventCount = payload.entry.reduce((count, entry) => count + (entry.messaging?.length || 0), 0)
+  console.info('[instagram webhook] accepted signed delivery', { entries: payload.entry.length, events: eventCount })
   const client = admin()
+  let matchedAccounts = 0
+  let persistedMessages = 0
   for (const entry of payload.entry) {
-    const { data: config } = await client.from('instagram_config').select('account_id, user_id').eq('instagram_account_id', entry.id || '').eq('status', 'connected').maybeSingle()
-    if (!config) continue
+    const { data: config, error: configError } = await client.from('instagram_config').select('account_id, user_id').eq('instagram_account_id', entry.id || '').eq('status', 'connected').maybeSingle()
+    if (configError) {
+      console.error('[instagram webhook] account lookup failed', { code: configError.code || 'unknown' })
+      continue
+    }
+    if (!config) {
+      console.warn('[instagram webhook] no connected workspace matched event account', { accountSuffix: entry.id?.slice(-4) || 'missing' })
+      continue
+    }
+    matchedAccounts++
     for (const event of entry.messaging || []) {
       const senderId = event.sender?.id
       const recipientId = event.recipient?.id
@@ -50,7 +71,7 @@ export async function POST(request: Request) {
       let { data: contact } = await client.from('contacts').select('id, name').eq('account_id', config.account_id).eq('instagram_scoped_user_id', senderId).maybeSingle()
       if (!contact) {
         const { data: created, error } = await client.from('contacts').insert({ account_id: config.account_id, user_id: config.user_id, phone: '', instagram_scoped_user_id: senderId, name: `Instagram user ${senderId.slice(-6)}` }).select('id, name').single()
-        if (error && error.code !== '23505') { console.error('[instagram webhook] contact insert failed', error); continue }
+        if (error && error.code !== '23505') { console.error('[instagram webhook] contact insert failed', { code: error.code || 'unknown' }); continue }
         contact = created
         if (!contact) {
           const retry = await client.from('contacts').select('id, name').eq('account_id', config.account_id).eq('instagram_scoped_user_id', senderId).maybeSingle()
@@ -61,14 +82,15 @@ export async function POST(request: Request) {
       let { data: conversation } = await client.from('conversations').select('id').eq('account_id', config.account_id).eq('contact_id', contact.id).eq('channel', 'instagram').maybeSingle()
       if (!conversation) {
         const { data: created, error } = await client.from('conversations').insert({ account_id: config.account_id, user_id: config.user_id, contact_id: contact.id, channel: 'instagram', status: 'open' }).select('id').single()
-        if (error && error.code !== '23505') { console.error('[instagram webhook] conversation insert failed', error); continue }
+        if (error && error.code !== '23505') { console.error('[instagram webhook] conversation insert failed', { code: error.code || 'unknown' }); continue }
         conversation = created
         if (!conversation) conversation = (await client.from('conversations').select('id').eq('account_id', config.account_id).eq('contact_id', contact.id).eq('channel', 'instagram').maybeSingle()).data
       }
       if (!conversation) continue
       const createdAt = event.timestamp ? new Date(event.timestamp).toISOString() : new Date().toISOString()
       const { error: messageError } = await client.from('messages').insert({ conversation_id: conversation.id, sender_type: 'customer', content_type: 'text', content_text: text, message_id: messageId, status: 'delivered', created_at: createdAt })
-      if (messageError) { if (messageError.code !== '23505') console.error('[instagram webhook] message insert failed', messageError); continue }
+      if (messageError) { if (messageError.code !== '23505') console.error('[instagram webhook] message insert failed', { code: messageError.code || 'unknown' }); continue }
+      persistedMessages++
       await client.from('conversations').update({ last_message_text: text, last_message_at: createdAt, updated_at: new Date().toISOString() }).eq('id', conversation.id)
       await client.rpc('increment_conversation_unread', { p_conversation_id: conversation.id })
 
@@ -102,5 +124,6 @@ export async function POST(request: Request) {
       })
     }
   }
+  console.info('[instagram webhook] delivery processed', { matchedAccounts, persistedMessages })
   return NextResponse.json({ received: true })
 }

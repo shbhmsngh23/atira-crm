@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { createAdminClient } from "@/lib/backend/server";
 import { decrypt, encrypt } from "@/lib/whatsapp/encryption";
-import { getInstagramIdentity, subscribeInstagramMessages } from "@/lib/instagram/meta";
+import { getInstagramIdentity, getInstagramPageBinding, subscribeInstagramMessages } from "@/lib/instagram/meta";
 import { isAllowedAppOrigin } from "@/lib/backend/origin";
 
 export const runtime = "nodejs";
@@ -39,7 +39,19 @@ export async function POST(request: NextRequest) {
     }
 
     const identity = await getInstagramIdentity(instagramAccountId, pending.accessToken);
-    await subscribeInstagramMessages(instagramAccountId, pending.accessToken);
+    const { data: pageConfig, error: pageConfigError } = await createAdminClient()
+      .from("messenger_config").select("page_id, access_token, status")
+      .eq("account_id", ctx.accountId).maybeSingle();
+    if (pageConfigError) throw pageConfigError;
+    if (!pageConfig || pageConfig.status !== "connected") {
+      return NextResponse.json({ error: "Connect the Facebook Page linked to this Instagram account first, then reconnect Instagram." }, { status: 409 });
+    }
+    const pageAccessToken = decrypt(pageConfig.access_token);
+    const binding = await getInstagramPageBinding(pageConfig.page_id, pageAccessToken);
+    if (binding.instagramAccount?.id !== instagramAccountId) {
+      return NextResponse.json({ error: "The connected Facebook Page is not linked to the selected Instagram professional account. Connect the matching Page first." }, { status: 409 });
+    }
+    await subscribeInstagramMessages(pageConfig.page_id, pageAccessToken);
     const verifyToken = randomBytes(32).toString("hex");
     const { error } = await createAdminClient().from("instagram_config").upsert({
       account_id: ctx.accountId,

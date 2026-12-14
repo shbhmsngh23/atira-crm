@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
-import { encrypt } from '@/lib/whatsapp/encryption'
+import { createAdminClient } from '@/lib/backend/server'
+import { decrypt, encrypt } from '@/lib/whatsapp/encryption'
 import { randomBytes } from 'node:crypto'
-import { getInstagramIdentity, subscribeInstagramMessages } from '@/lib/instagram/meta'
+import { getInstagramIdentity, getInstagramPageBinding, subscribeInstagramMessages } from '@/lib/instagram/meta'
 import { GRAPH_API_VERSION } from '@/lib/whatsapp/meta-api'
 
 export async function GET() {
@@ -31,7 +32,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'A numeric Instagram professional account ID and access token are required' }, { status: 400 })
     }
     const identity = await getInstagramIdentity(instagramAccountId, accessToken)
-    await subscribeInstagramMessages(instagramAccountId, accessToken)
+    const { data: pageConfig, error: pageConfigError } = await createAdminClient()
+      .from('messenger_config').select('page_id, access_token, status')
+      .eq('account_id', accountId).maybeSingle()
+    if (pageConfigError) throw pageConfigError
+    if (!pageConfig || pageConfig.status !== 'connected') {
+      return NextResponse.json({ error: 'Connect the Facebook Page linked to this Instagram account first, then reconnect Instagram.' }, { status: 409 })
+    }
+    const pageAccessToken = decrypt(pageConfig.access_token)
+    const binding = await getInstagramPageBinding(pageConfig.page_id, pageAccessToken)
+    if (binding.instagramAccount?.id !== instagramAccountId) {
+      return NextResponse.json({ error: 'The connected Facebook Page is not linked to the selected Instagram professional account. Connect the matching Page first.' }, { status: 409 })
+    }
+    await subscribeInstagramMessages(pageConfig.page_id, pageAccessToken)
     const verifyToken = body.verify_token?.trim() || randomBytes(32).toString('hex')
     const values = { account_id: accountId, user_id: userId, instagram_account_id: instagramAccountId, access_token: encrypt(accessToken), verify_token: encrypt(verifyToken), username: identity.username || null, status: 'connected', updated_at: new Date().toISOString() }
     const { error } = await supabase.from('instagram_config').upsert(values, { onConflict: 'account_id' })

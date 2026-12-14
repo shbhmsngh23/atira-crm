@@ -8,6 +8,11 @@ export interface InstagramIdentity {
   username?: string;
 }
 
+export interface InstagramPageBinding {
+  pageId: string;
+  instagramAccount?: InstagramIdentity;
+}
+
 async function graphRequest(url: URL, accessToken: string, init?: RequestInit) {
   const response = await fetch(url, {
     ...init,
@@ -35,8 +40,34 @@ export async function listAssignedInstagramAccounts(accessToken: string): Promis
   return (result.data ?? []).filter((item) => typeof item.id === "string" && /^\d+$/.test(item.id));
 }
 
-export async function subscribeInstagramMessages(instagramAccountId: string, accessToken: string): Promise<void> {
-  const url = new URL(`https://${GRAPH_HOST}/${GRAPH_VERSION}/${encodeURIComponent(instagramAccountId)}/subscribed_apps`);
-  url.searchParams.set("subscribed_fields", "messages");
-  await graphRequest(url, accessToken, { method: "POST" });
+export async function getInstagramPageBinding(pageId: string, pageAccessToken: string): Promise<InstagramPageBinding> {
+  const url = new URL(`https://${GRAPH_HOST}/${GRAPH_VERSION}/${encodeURIComponent(pageId)}`);
+  url.searchParams.set("fields", "id,instagram_business_account{id,username}");
+  const page = await graphRequest(url, pageAccessToken) as {
+    id?: string;
+    instagram_business_account?: InstagramIdentity;
+  };
+  if (page.id !== pageId) throw new Error("Meta returned a different Facebook Page than the one connected.");
+  return { pageId, instagramAccount: page.instagram_business_account };
+}
+
+/**
+ * Instagram messaging webhooks for Facebook Login are delivered through the
+ * Facebook Page linked to the professional Instagram account. Subscribe the
+ * Page with its Page access token; subscribing the Instagram user ID can
+ * succeed or appear connected without enabling the Page webhook delivery path.
+ */
+export async function subscribeInstagramMessages(pageId: string, pageAccessToken: string): Promise<void> {
+  const url = new URL(`https://${GRAPH_HOST}/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/subscribed_apps`);
+  url.searchParams.set("subscribed_fields", "messages,messaging_postbacks");
+  await graphRequest(url, pageAccessToken, { method: "POST" });
+}
+
+export async function getInstagramPageWebhookFields(pageId: string, pageAccessToken: string): Promise<string[]> {
+  const url = new URL(`https://${GRAPH_HOST}/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/subscribed_apps`);
+  url.searchParams.set("fields", "id,subscribed_fields");
+  const result = await graphRequest(url, pageAccessToken) as {
+    data?: Array<{ id?: string; subscribed_fields?: string[] }>;
+  };
+  return result.data?.[0]?.subscribed_fields ?? [];
 }
