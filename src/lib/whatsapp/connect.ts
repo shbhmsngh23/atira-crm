@@ -71,7 +71,7 @@ export async function saveWhatsAppConnection(
   userId: string,
   accountId: string,
   body: WhatsAppConnectionInput,
-  options: { storePin?: boolean } = {},
+  options: { storePin?: boolean; testOnly?: boolean } = {},
 ): Promise<NextResponse> {
   const { phone_number_id, waba_id, access_token, verify_token, pin } = body
 
@@ -160,6 +160,12 @@ export async function saveWhatsAppConnection(
     return metaFailure(err, 'verify_number', metaCtx)
   }
 
+  if (options.testOnly && (phoneInfo.id !== phone_number_id ||
+      !/^1555\d{7}$/.test(phoneInfo.display_phone_number.replace(/\D/g, '')) ||
+      phoneInfo.verified_name?.trim().toLowerCase() !== 'test number')) {
+    return NextResponse.json({ error: 'Only Meta test numbers are allowed here.' }, { status: 400 })
+  }
+
   // The number resolves — now make sure it lives under the WABA the
   // user typed. A foreign-but-valid WABA ID used to save fine and
   // subscribe the *wrong* account, surfacing days later as a webhook
@@ -237,7 +243,7 @@ export async function saveWhatsAppConnection(
   // when the same number is already registered and no PIN was
   // supplied — re-registering an already-active number with a
   // stale PIN would actually fail and undo the active subscription.
-  let registeredAt: string | null = existing?.registered_at ?? null
+  let registeredAt: string | null = sameNumber ? existing?.registered_at ?? null : null
   let registrationError: string | null = null
   let registrationMeta: ReturnType<typeof metaErrorPayload> | null = null
   // True when registration was deliberately skipped because no PIN
@@ -245,7 +251,7 @@ export async function saveWhatsAppConnection(
   // is not a failure, just an incomplete-but-valid save.
   let registrationSkipped = false
 
-  const needsRegistration = !sameNumber || (typeof pin === 'string' && pin.length > 0)
+  const needsRegistration = !sameNumber || (!options.storePin && Boolean(pin))
   if (needsRegistration) {
     if (!pin) {
       // No PIN provided. Meta TEST numbers (Developer Console) are
@@ -309,9 +315,9 @@ export async function saveWhatsAppConnection(
   const baseRow = {
     // Kept (encrypted) only when this app chose the PIN itself, i.e.
     // Embedded Signup, so a later re-register doesn't need the customer.
-    ...(options.storePin && typeof pin === 'string' && pin
+    ...(options.storePin && pin && needsRegistration && !registrationError
       ? { registration_pin: encrypt(pin) }
-      : {}),
+      : existing && existing.phone_number_id !== phone_number_id ? { registration_pin: null } : {}),
     phone_number_id,
     waba_id: waba_id || null,
     access_token: encryptedAccessToken,
@@ -325,6 +331,8 @@ export async function saveWhatsAppConnection(
   }
 
   if (existing) {
+    if (options.testOnly && existing.phone_number_id !== phone_number_id)
+      return NextResponse.json({ error: 'Test mode cannot replace another number.' }, { status: 409 })
     const { error: updateError } = await supabase
       .from('whatsapp_config')
       .update(baseRow)

@@ -25,7 +25,10 @@ export async function DELETE() {
   try {
     const { supabase, accountId } = await requireRole('admin')
     const { data: config } = await supabase.from('messenger_config').select('page_id,access_token').eq('account_id', accountId).maybeSingle()
-    if (config) {
+    const { data: instagram, error: linkError } = await createAdminClient().from('instagram_config')
+      .select('status').eq('account_id', accountId).maybeSingle()
+    if (linkError) throw linkError
+    if (config && instagram?.status !== 'connected') {
       try { await unsubscribeMessengerPage(config.page_id, decrypt(config.access_token)) }
       catch (error) { console.warn('[messenger] Meta page unsubscribe failed during disconnect:', error) }
     }

@@ -1,7 +1,7 @@
 import type { PostgrestClient, PostgrestError } from "@supabase/postgrest-js";
 import type { CrmUser } from "./types";
 
-export type DatabaseClient = PostgrestClient<any> & {
+export type DatabaseClient = PostgrestClient & {
   auth: AuthClient;
   channel: (topic: string) => RealtimeChannel;
   removeChannel: (channel: RealtimeChannel) => Promise<string>;
@@ -9,8 +9,8 @@ export type DatabaseClient = PostgrestClient<any> & {
 
 export interface RealtimePayload {
   eventType: "INSERT" | "UPDATE" | "DELETE";
-  new: any;
-  old: any;
+  new: unknown;
+  old: unknown;
   schema: string;
   table: string;
 }

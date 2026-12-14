@@ -69,8 +69,8 @@ Start early: review and verification can take weeks.
   minutes). Run the signup again.
 - **"…several WhatsApp Business Accounts / phone numbers…"**: Meta's
   popup didn't report which one was picked and the token covers more
-  than one. Run the signup again and finish every step, or connect by
-  hand.
+  than one. Run the signup again and finish every step. Do not ask a
+  customer to paste a token as a workaround for a broken popup.
 - **Saved but not registered**: the number already had a two-step
   verification PIN of its own (common when moving a number from another
   provider). Remove or update that PIN in WhatsApp Manager, disconnect

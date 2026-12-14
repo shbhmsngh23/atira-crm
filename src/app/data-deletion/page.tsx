@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 
 export const metadata: Metadata = {
   title: 'Data Deletion',
@@ -10,9 +11,9 @@ export default function DataDeletionPage() {
   return (
     <main className="min-h-screen bg-background px-5 py-12 text-foreground sm:px-8">
       <article className="mx-auto max-w-3xl">
-        <a className="text-sm text-primary hover:underline" href="/">
+        <Link className="text-sm text-primary hover:underline" href="/">
           Atira CRM
-        </a>
+        </Link>
         <p className="mt-10 text-sm font-medium uppercase tracking-[0.16em] text-primary">
           Privacy
         </p>

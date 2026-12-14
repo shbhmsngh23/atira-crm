@@ -3,15 +3,13 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@/lib/backend/db-types";
-import { cookies } from "next/headers";
 import { issuePostgrestToken } from "./cognito";
 import { createAuthClient } from "./auth-client";
 import { readCognitoSession } from "./cognito-tokens";
 
 const POSTGREST_URL = process.env.POSTGREST_INTERNAL_URL ?? "http://127.0.0.1:3001";
 
-async function createServerDatabaseClient(role = "authenticated") {
-  const session = await readCognitoSession();
+async function createServerDatabaseClient(session: Awaited<ReturnType<typeof readCognitoSession>>, role = "authenticated") {
   if (!session) return null;
   try {
     const token = await issuePostgrestToken(session.accessClaims, role);
@@ -22,8 +20,8 @@ async function createServerDatabaseClient(role = "authenticated") {
 }
 
 export async function createClient() {
-  const db = await createServerDatabaseClient();
   const session = await readCognitoSession().catch(() => null);
+  const db = await createServerDatabaseClient(session);
   const auth = {
     async getUser() { return { data: { user: session?.user ?? null }, error: null }; },
     async getSession() {

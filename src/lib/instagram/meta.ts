@@ -49,7 +49,7 @@ export async function getInstagramMessagingUserProfile(
   if (!/^\d+$/.test(instagramScopedUserId)) throw new Error("Instagram sender ID is invalid.");
   const url = new URL(`https://${GRAPH_HOST}/${GRAPH_VERSION}/${encodeURIComponent(instagramScopedUserId)}`);
   url.searchParams.set("fields", "name,username,profile_pic");
-  const profile = await graphRequest(url, accessToken) as InstagramMessagingUserProfile & { id?: string };
+  const profile = await graphRequest(url, accessToken, {signal: AbortSignal.timeout(8000)}) as InstagramMessagingUserProfile & { id?: string };
   if (profile.id && profile.id !== instagramScopedUserId) throw new Error("Meta returned a different Instagram sender.");
   return {
     name: typeof profile.name === "string" ? profile.name.trim() || undefined : undefined,
@@ -70,16 +70,17 @@ export async function downloadInstagramProfilePicture(profilePicUrl: string): Pr
     hostname === "fbcdn.net" || hostname.endsWith(".fbcdn.net") ||
     hostname === "cdninstagram.com" || hostname.endsWith(".cdninstagram.com") ||
     hostname === "fbsbx.com" || hostname.endsWith(".fbsbx.com");
-  if (parsed.protocol !== "https:" || !isMetaMediaHost(parsed.hostname)) return null;
+  if (parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password || !isMetaMediaHost(parsed.hostname)) return null;
 
+  const signal = AbortSignal.timeout(8000);
   let response: Response | undefined;
   for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
-    response = await fetch(parsed, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(8_000) });
+    response = await fetch(parsed, { cache: "no-store", redirect: "manual", signal });
     if (![301, 302, 303, 307, 308].includes(response.status)) break;
     const location = response.headers.get("location");
     if (!location || redirectCount === 3) return null;
     try { parsed = new URL(location, parsed); } catch { return null; }
-    if (parsed.protocol !== "https:" || !isMetaMediaHost(parsed.hostname)) return null;
+    if (parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password || !isMetaMediaHost(parsed.hostname)) return null;
   }
   if (!response?.ok || !isMetaMediaHost(new URL(response.url || parsed.href).hostname)) return null;
   const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "";
@@ -152,5 +153,6 @@ export async function getInstagramPageWebhookFields(pageId: string, pageAccessTo
   const result = await graphRequest(url, pageAccessToken) as {
     data?: Array<{ id?: string; subscribed_fields?: string[] }>;
   };
-  return result.data?.[0]?.subscribed_fields ?? [];
+  const appId = process.env.META_APP_ID?.trim();
+  return result.data?.find(item => appId && item.id === appId)?.subscribed_fields ?? [];
 }

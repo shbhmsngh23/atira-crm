@@ -10,6 +10,7 @@ async function graph<T>(url: URL, token: string, init?: RequestInit): Promise<T>
   const response = await fetch(url, {
     ...init,
     cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
     headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${token}` },
   })
   const payload = await response.json().catch(() => ({})) as { error?: { message?: string } }
@@ -49,4 +50,17 @@ export async function getMessengerPageName(pageId: string, pageToken: string): P
   const page = await graph<{ id: string; name?: string }>(url, pageToken)
   if (page.id !== pageId) throw new Error('Meta returned a different Page than the one selected.')
   return page.name || page.id
+}
+
+export async function getMessengerProfile(senderId: string, token: string) {
+  if (!/^\d+$/.test(senderId)) throw new Error('Invalid Messenger sender')
+  const url = new URL('https://graph.facebook.com/' + version + '/' + senderId)
+  url.searchParams.set('fields', 'first_name,last_name,profile_pic')
+  const user = await graph<{id?: string; first_name?: string; last_name?: string; profile_pic?: string}>(url, token)
+  if (user.id && user.id !== senderId) throw new Error('Messenger sender mismatch')
+  return {
+    username: undefined,
+    name: [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || undefined,
+    profile_pic: user.profile_pic,
+  }
 }

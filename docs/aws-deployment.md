@@ -40,7 +40,9 @@ The secret JSON must include these keys (optional billing credentials may be emp
 }
 ```
 
-`META_APP_SECRET` is obtained in Meta for Developers → Atira CRM app → App settings → Basic. `META_WEBHOOK_VERIFY_TOKEN` is a separate random value used only for Meta's app-level webhook handshake. The WhatsApp Embedded Signup and Instagram Unified Login configuration IDs are Secrets Manager keys; leave them empty until those configurations exist. The Messenger Facebook Login for Business configuration ID is the optional CloudFormation parameter `MessengerLoginConfigId` (also supplied to local runs as `META_MESSENGER_CONFIG_ID`). It is a public configuration identifier, not a credential. The Atira Labs business verification is approved; Tech Provider onboarding, Meta app review, and permission approvals remain separate launch requirements for onboarding other businesses.
+`META_APP_SECRET` is obtained in Meta for Developers → Atira CRM app → App settings → Basic. `META_WEBHOOK_VERIFY_TOKEN` is a separate random value used only for Meta's app-level webhook handshake. WhatsApp Embedded Signup and Instagram Login configuration IDs are Secrets Manager keys. The Facebook Login for Business configuration for Page and Instagram assets is supplied through `BusinessConnectConfigId`; the Messenger channel can use its own compatible configuration through `MessengerLoginConfigId`. Both are public configuration identifiers, not credentials. Atira Labs business verification is approved; Tech Provider onboarding, Meta App Review, and permission approvals are separate launch requirements for onboarding other businesses.
+
+Meta exposes WhatsApp Embedded Signup as a separate Facebook Login for Business configuration from the General Page/Instagram login. `BusinessConnectConfigId` is for the General Page/Instagram flow; it cannot replace `META_EMBEDDED_SIGNUP_CONFIG_ID` or promise that WhatsApp assets will be returned by the same Meta popup. The product should guide customers through these two Meta flows without asking them to copy asset IDs or access tokens.
 
 ## Build and push images
 

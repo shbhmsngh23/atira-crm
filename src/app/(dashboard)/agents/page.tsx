@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Bot, Sparkles, Settings2, BarChart3, Users } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -18,13 +18,6 @@ export default function AgentsPage() {
   const { accountRole } = useAuth();
   const canViewUsage = accountRole ? canEditSettings(accountRole) : false;
   const [tab, setTab] = useState<Tab>('agents');
-  const [decided, setDecided] = useState(false);
-
-  // Show the multi-agent workspace first; legacy single-agent setup
-  // remains available in its own tab during migration.
-  useEffect(() => {
-    setDecided(true);
-  }, []);
 
   return (
     <div>
@@ -38,12 +31,11 @@ export default function AgentsPage() {
         {t('description')}
       </p>
 
-      {decided && (
-        <Tabs
-          value={tab}
-          onValueChange={(v) => setTab(v as Tab)}
-          className="mt-6"
-        >
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setTab(v as Tab)}
+        className="mt-6"
+      >
           <TabsList>
             <TabsTrigger value="agents">
               <Users className="mr-1.5 h-4 w-4" /> Agents
@@ -78,8 +70,7 @@ export default function AgentsPage() {
               <AiUsageCard />
             </TabsContent>
           )}
-        </Tabs>
-      )}
+      </Tabs>
     </div>
   );
 }

@@ -1,15 +1,15 @@
 # Instagram Direct setup
 
-Atira CRM currently supports Instagram text DMs in the shared inbox. It can receive messages and send replies during Meta's standard messaging window. The customer-facing Meta login connection is implemented behind `META_INSTAGRAM_CONFIG_ID`; admins can also connect by entering a token manually.
+Atira CRM currently supports Instagram text DMs in the shared inbox. It can receive messages and send replies during Meta's standard messaging window. Customer connection uses Facebook Login for Business; no IDs or tokens should need to be copied into the customer-facing flow.
 
 ## Meta app configuration
 
 1. Use the dedicated **Atira CRM** Meta app owned by the verified Atira Labs business portfolio. Do not use the File & Style app.
 2. Meta's **Instagram API (unified login)** configuration was created on 2026-12-13 and Meta labels it **Instagram Login Compatible**. It uses a system-user access token and requires Instagram account access. Configuration ID: `4840319812960284`.
-3. Store that configuration ID as `META_INSTAGRAM_CONFIG_ID` in AWS Secrets Manager. The App ID is configured by the ECS template; store the app secret as `META_APP_SECRET`.
+3. Store the Instagram Login configuration ID as `META_INSTAGRAM_CONFIG_ID` in AWS Secrets Manager. For the General Page/Instagram asset picker, use the compatible Facebook Login for Business configuration through `BusinessConnectConfigId`. The App ID is configured by the ECS template; store the app secret as `META_APP_SECRET`.
 4. Deploy the app on HTTPS, then set the Instagram webhook callback to `https://<your-domain>/api/instagram/webhook` and subscribe the app to the `messages` webhook field. The customer account subscription is also made during connection.
 
-The Meta dashboard was inspected and updated on 2026-12-13: the app is unpublished and webhook callback settings are blank. The Instagram Unified Login setup now recognizes the new configuration as compatible. A separate Facebook Login for Business configuration (`1061176220359207`) exists for Page and Instagram assets. The Instagram permissions are only in test access until Meta review grants advanced access. Atira Labs business verification is approved, but Tech Provider onboarding, permission review, and app publication remain separate steps. The WhatsApp Tech Provider onboarding page returned blank, so the WABA Embedded Signup config is still missing.
+Meta dashboard state last checked 2026-12-14: the app is live, the General Page/Instagram configuration (`1061176220359207`) and Instagram Login configuration (`4840319812960284`) exist, and the current App Review draft remains unsubmitted. Business verification is approved. Permission review and Tech Provider onboarding are separate from business verification. WhatsApp uses its own Embedded Signup configuration (`1529866482422290`); do not substitute either General or Instagram Login configuration for it.
 
 ## Customer connection
 
@@ -20,6 +20,4 @@ The Meta dashboard was inspected and updated on 2026-12-13: the app is unpublish
 
 The account must be Instagram Professional. Current channel support is text inbound and text replies. Media, story mentions/replies, comment-to-DM workflows, Instagram broadcasts, and Instagram-specific automation actions are not implemented yet. Do not advertise those as available.
 
-## Manual fallback
-
-If Meta login is not configured, an admin may provide the professional account ID and access token in Settings. The API validates the identity and subscribes the account before saving. The token is encrypted with `ENCRYPTION_KEY`; the generated webhook verification token is shown once and must be copied into Meta's webhook setup.
+If Meta login is not configured, the customer-facing connect button should remain disabled with an actionable administrator status. Do not ask customers to paste credentials as a workaround for an incomplete Meta configuration.

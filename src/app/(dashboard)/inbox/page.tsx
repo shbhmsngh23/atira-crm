@@ -161,7 +161,7 @@ function InboxPageInner() {
           // realtime payloads never carry.
           return prev.map((c) =>
             c.id === fetched.id
-              ? { ...c, contact: c.contact ?? fetched.contact }
+              ? { ...c, contact: fetched.contact ?? c.contact }
               : c,
           );
         }
@@ -250,7 +250,7 @@ function InboxPageInner() {
                     unread_count:
                       activeConversation?.id === newMsg.conversation_id
                         ? 0
-                        : c.unread_count + 1,
+                        : c.unread_count + (newMsg.sender_type === "customer" ? 1 : 0),
                   }
                 : c,
             ),
@@ -293,7 +293,7 @@ function InboxPageInner() {
         if (!knownConvIdsRef.current.has(conv.id)) {
           setConversations((prev) => {
             if (prev.some((c) => c.id === conv.id)) return prev;
-            return [conv, ...prev];
+            return [{ ...conv, contact: undefined }, ...prev];
           });
           hydrateConversation(conv.id);
         }
@@ -313,6 +313,7 @@ function InboxPageInner() {
                 ? {
                     ...c,
                     ...conv,
+                    contact: c.contact && conv.contact ? { ...c.contact, ...conv.contact } : c.contact,
                     unread_count: isActive ? 0 : conv.unread_count,
                   }
                 : c,
@@ -328,8 +329,9 @@ function InboxPageInner() {
 
         // Update active conversation if it changed
         if (activeConversation && conv.id === activeConversation.id) {
+          if (conv.contact) setActiveContact((current) => current?.id === conv.contact?.id ? { ...current!, ...conv.contact } : current);
           setActiveConversation((prev) =>
-            prev ? { ...prev, ...conv } : prev
+            prev ? { ...prev, ...conv, contact: prev.contact && conv.contact ? { ...prev.contact, ...conv.contact } : prev.contact } : prev
           );
         }
       }
@@ -396,13 +398,28 @@ function InboxPageInner() {
    * so it goes through the existing dedupe & refetch plumbing — no
    * separate code path to keep in sync.
    */
-  const handleManualRefresh = useCallback(() => {
+  const handleManualRefresh = useCallback(async () => {
     setResyncToken((n) => n + 1);
-  }, []);
+    if (!activeConversation || !["instagram", "messenger"].includes(activeConversation.channel ?? "")) return;
+    try {
+      const response = await fetch("/api/meta/contact-profile", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: activeConversation.id }),
+      });
+      if (!response.ok) throw new Error();
+      setResyncToken((n) => n + 1);
+    } catch {
+      toast.info("Messages refreshed. Meta could not refresh this contact’s profile.");
+    }
+  }, [activeConversation]);
 
   const handleConversationsLoaded = useCallback(
     (loaded: Conversation[]) => {
       setConversations(loaded);
+      const refreshed = loaded.find((item) => item.id === activeConversation?.id);
+      if (refreshed?.contact) setActiveContact(current =>
+        !current || current.id === refreshed.contact?.id ? refreshed.contact ?? null : current
+      );
       // Resolve a pending deep-link here rather than in an effect — this
       // is an event handler, so the setState calls below are allowed by
       // react-hooks/set-state-in-effect. Runs once per ?c=<id> URL value

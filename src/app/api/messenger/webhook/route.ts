@@ -1,3 +1,4 @@
+import { enrichSocialContact } from '@/lib/meta/contact-profile'
 import { NextResponse, after } from 'next/server'
 import { createAdminClient } from '@/lib/backend/server'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
@@ -82,6 +83,7 @@ export async function POST(request: Request) {
       const conversationId = conversation.id
       const contactId = contact.id
       const userId = config.user_id
+      after(async () => { await enrichSocialContact(accountId, contactId, 'messenger') })
       after(async () => {
         try {
           const { plan, usable } = await loadBillingState(admin as unknown as Parameters<typeof loadBillingState>[0], accountId)

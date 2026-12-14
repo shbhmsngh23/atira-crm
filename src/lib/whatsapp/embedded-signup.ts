@@ -59,7 +59,7 @@ export function pickSingle<T>(
     return { error: `Meta didn't return a ${what} for this signup. Run the signup again and finish every step.` }
   }
   return {
-    error: `Meta returned several ${what}s for this signup, so it's unclear which one to connect. Run the signup again and pick one, or connect it by hand below.`,
+    error: `Meta returned several ${what}s for this signup, so it's unclear which one to connect. Run the signup again and share just one number.`,
   }
 }
 

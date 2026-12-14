@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { toast } from 'sonner';
+import { useSearchParams } from 'next/navigation';
 import {
   CheckCircle2,
   XCircle,
@@ -44,6 +45,7 @@ type WabaSubscription = {
 export function WhatsAppConfig() {
   const t = useTranslations('Settings.whatsapp');
   const supabase = createClient();
+  const testingMeta = useSearchParams().get('mode') === 'meta-test';
   // After multi-user, whatsapp_config is one-row-per-account, not
   // one-row-per-user. We pull `accountId` straight off the auth
   // context and key every read off it — so a teammate who just
@@ -533,6 +535,9 @@ export function WhatsAppConfig() {
           </Alert>
         )}
 
+        {canEditSettings && testingMeta && <TestNumberSetup onConnected={() => {
+          if (accountId) void fetchConfig(accountId);
+        }} />}
         {/* One-click connect through Meta (hidden unless configured). */}
         <EmbeddedSignupCard
           onConnected={() => {
@@ -626,4 +631,49 @@ export function WhatsAppConfig() {
     </div>
     </section>
   );
+}
+
+
+// Only linked from the operator runbook. Normal signup always uses Meta OAuth.
+function TestNumberSetup({ onConnected }: {onConnected: () => void}) {
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState('');
+  return <Card>
+    <CardHeader>
+      <CardTitle>Meta test number</CardTitle>
+      <CardDescription>For a developer test sender only. The temporary token expires and cannot replace an existing business line.</CardDescription>
+    </CardHeader>
+    <CardContent>
+      <form autoComplete="off" className="grid gap-3" onSubmit={async event => {
+        event.preventDefault();
+        if (pending) return;
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        const token = form.elements.namedItem('access_token') as HTMLInputElement;
+        token.value = '';
+        setPending(true);
+        setResult('');
+        try {
+          const response = await fetch('/api/whatsapp/config', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({ ...Object.fromEntries(data), testOnly:true }),
+          });
+          const payload = await response.json();
+          if (!response.ok || !payload.success) {
+            setResult(payload.error || 'Could not connect the test sender.');
+            return;
+          }
+          setResult('Test sender connected. Verify message delivery before using the inbox.');
+          onConnected();
+        } catch { setResult('Could not reach Atira. Check the connection before retrying.'); }
+        finally { setPending(false); }
+      }}>
+        <label>Messaging account ID<input name="waba_id" className="mt-1 block w-full rounded-md border p-2" required pattern="[0-9]{5,30}" /></label>
+        <label>Phone number ID<input name="phone_number_id" className="mt-1 block w-full rounded-md border p-2" required pattern="[0-9]{5,30}" /></label>
+        <label>Temporary test token<input className="mt-1 block w-full rounded-md border p-2" name="access_token" type="password" spellCheck={false} autoComplete="off" required /></label>
+        <Button type="submit" disabled={pending}>{pending ? 'Checking test number…' : 'Connect test sender'}</Button>
+        {result && <p role="status">{result}</p>}
+      </form>
+    </CardContent>
+  </Card>;
 }

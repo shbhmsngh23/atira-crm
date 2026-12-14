@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { SECTION_META, type SettingsSection } from './settings-sections';
 import { SettingsChip, StatusDot } from './settings-chip';
 import { ROLE_META } from './role-meta';
+import { MetaBusinessConnect } from './meta-business-connect';
 
 interface OverviewCounts {
   members: number | null;
@@ -221,6 +222,7 @@ export function SettingsOverview({
 
   return (
     <section className="animate-in fade-in-50 duration-200">
+      <MetaBusinessConnect />
       {/* Identity */}
       <Card className="flex-row items-center gap-4 px-5 py-5">
         <Avatar size="lg" className="size-14">

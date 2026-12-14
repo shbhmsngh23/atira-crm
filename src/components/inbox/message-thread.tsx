@@ -921,7 +921,11 @@ export function MessageThread({
             </button>
           )}
           <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium text-foreground">
-            {displayName.charAt(0).toUpperCase()}
+            {contact.avatar_url ? (
+              // The media route requires the workspace session cookie.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className="size-9 rounded-full object-cover" alt={displayName} src={contact.avatar_url} />
+            ) : displayName.replace(/^@/, "").charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold text-foreground">{displayName}</h2>

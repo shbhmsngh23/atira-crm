@@ -66,7 +66,7 @@ function loadFacebookSdk(appId: string, version: string): Promise<FacebookSdk> {
 function isFacebookOrigin(origin: string): boolean {
   try {
     const host = new URL(origin).hostname;
-    return host === 'facebook.com' || host.endsWith('.facebook.com');
+    return new URL(origin).protocol === 'https:' && (host === 'facebook.com' || host.endsWith('.facebook.com'));
   } catch {
     return false;
   }
@@ -77,10 +77,19 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
   const { canEditSettings } = useAuth();
   const [settings, setSettings] = useState<SignupSettings | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   // What the popup reported (WA_EMBEDDED_SIGNUP FINISH), read when
   // FB.login's callback fires.
   const selection = useRef<{ phone_number_id?: string; waba_id?: string; cancelled?: boolean }>({});
 
+  const attempt = useRef(0);
+  const waiting = useRef(false);
+  const cancel = useCallback(() => {
+    attempt.current++;
+    waiting.current = false;
+    selection.current = {};
+    setBusy(false);
+  }, []);
   useEffect(() => {
     fetch('/api/whatsapp/embedded-signup', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : { enabled: false }))
@@ -90,7 +99,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
-      if (!isFacebookOrigin(event.origin)) return;
+      if (!waiting.current || !isFacebookOrigin(event.origin)) return;
       let data: unknown = event.data;
       if (typeof data === 'string') {
         try {
@@ -101,8 +110,10 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
       }
       const msg = data as { type?: string; event?: string; data?: Record<string, string> };
       if (msg?.type !== 'WA_EMBEDDED_SIGNUP') return;
-      if (msg.event === 'CANCEL') {
-        selection.current = { cancelled: true };
+      if (msg.event === 'CANCEL' || msg.event === 'ERROR') {
+        cancel();
+        if (msg.event === 'ERROR' || msg.data?.error_message) toast.error(msg.data?.error_message || t('embeddedFailed'));
+        else toast.message(t('embeddedCancelled'));
       } else if (msg.event?.startsWith('FINISH')) {
         selection.current = {
           phone_number_id: msg.data?.phone_number_id,
@@ -111,16 +122,21 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
       }
     }
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, []);
+    return () => { window.removeEventListener('message', onMessage); };
+  }, [cancel, t]);
+
+  useEffect(() => () => { attempt.current++; waiting.current = false; }, []);
 
   const finish = useCallback(
-    async (code: string) => {
+    async (code: string, current: number) => {
       // The popup's FINISH message usually lands before this callback;
       // give it a moment if not. The server can also work the ids out.
       for (let i = 0; i < 10 && !selection.current.waba_id; i++) {
         await new Promise((r) => setTimeout(r, 150));
       }
+      if (current !== attempt.current || !waiting.current) return;
+      waiting.current = false;
+      setSaving(true);
       const res = await fetch('/api/whatsapp/embedded-signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -131,7 +147,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
         success?: boolean;
         registration_error?: string;
       };
-      if (!res.ok) throw new Error(payload.error || t('embeddedFailed'));
+      if (!res.ok || typeof payload.success !== 'boolean') throw new Error(payload.error || t('embeddedFailed'));
       if (payload.success === false && payload.registration_error) {
         // Saved, but /register failed (e.g. the number already has a
         // two-step PIN of its own). The page below explains next steps.
@@ -146,21 +162,25 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
 
   async function start() {
     if (!settings?.appId || !settings.configId || !settings.graphVersion) return;
+    const current = ++attempt.current;
+    waiting.current = true;
     setBusy(true);
     selection.current = {};
     try {
       const fb = await loadFacebookSdk(settings.appId, settings.graphVersion);
+      if (current !== attempt.current) return;
       fb.login(
         (response) => {
+          if (current !== attempt.current || !waiting.current) return;
           const code = response.authResponse?.code;
           if (!code) {
             toast.message(t('embeddedCancelled'));
-            setBusy(false);
+            cancel();
             return;
           }
-          finish(code)
+          finish(code, current)
             .catch((err: Error) => toast.error(err.message))
-            .finally(() => setBusy(false));
+            .finally(() => { if (current === attempt.current) { setSaving(false); cancel(); } });
         },
         {
           config_id: settings.configId,
@@ -172,8 +192,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
         },
       );
     } catch (err) {
-      toast.error((err as Error).message);
-      setBusy(false);
+      if (current === attempt.current) { toast.error((err as Error).message); cancel(); }
     }
   }
 
@@ -190,6 +209,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
           {busy ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />}
           {busy ? t('embeddedConnecting') : 'Continue with Facebook'}
         </Button>
+        {busy && !saving && <Button variant="ghost" onClick={cancel}>Cancel sign-in</Button>}
         {!settings?.enabled && <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-muted-foreground"><AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-500" /><span>Meta sign-in is not enabled yet. Atira CRM is finishing its Facebook Login for Business setup. Once enabled, you will sign in to Facebook and choose your business and WhatsApp number here.</span></div>}
       </CardContent>
     </Card>

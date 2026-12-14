@@ -32,6 +32,10 @@ Parameters:
     Type: String
     Default: ''
     Description: Optional Facebook Login for Business configuration ID used to authorize Facebook Pages for Messenger.
+  BusinessConnectConfigId:
+    Type: String
+    Default: ''
+    Description: Optional General Facebook Login for Business configuration ID for Instagram accounts and Facebook Pages. WhatsApp uses its separate Embedded Signup configuration.
   DesiredCount:
     Type: Number
     Default: 0
@@ -399,6 +403,7 @@ Resources:
             - { Name: META_GRAPH_API_VERSION, Value: v27.0 }
             - { Name: META_APP_ID, Value: '1960351568677458' }
             - { Name: META_MESSENGER_CONFIG_ID, Value: !Ref MessengerLoginConfigId }
+            - { Name: META_BUSINESS_CONNECT_CONFIG_ID, Value: !Ref BusinessConnectConfigId }
             - { Name: S3_CHAT_MEDIA_BUCKET, Value: !Ref ChatMediaBucket }
             - { Name: S3_AVATARS_BUCKET, Value: !Ref AvatarBucket }
             - { Name: S3_FLOW_MEDIA_BUCKET, Value: !Ref FlowMediaBucket }

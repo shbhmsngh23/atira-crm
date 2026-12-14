@@ -1,4 +1,7 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { requireRole, toErrorResponse } from '@/lib/auth/account'
+import { isAllowedAppOrigin } from '@/lib/backend/origin'
+import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { createClient } from '@/lib/backend/server'
 import { getSubscribedApps, verifyPhoneNumber } from '@/lib/whatsapp/meta-api'
 import { explainMetaError, metaErrorPayload } from '@/lib/whatsapp/meta-error-explain'
@@ -88,7 +91,7 @@ export async function GET() {
         {
           connected: false,
           reason: 'no_config',
-          message: 'No WhatsApp configuration saved yet. Fill in the form and click Save Configuration.',
+          message: 'Go to WhatsApp settings and continue with Facebook to choose a WhatsApp number.',
         },
         { status: 200 }
       )
@@ -168,6 +171,14 @@ export async function GET() {
       }
     }
 
+    if (config.status !== 'connected' || wabaSubscription.app_id_match === false || wabaSubscription.subscribed === false) {
+      return NextResponse.json({
+        connected: false,
+        reason: config.status !== 'connected' ? 'registration_incomplete' : 'missing_webhook',
+        message: 'Reconnect with Facebook to complete registration and enable inbound WhatsApp messages.',
+        waba_subscription: wabaSubscription,
+      })
+    }
     return NextResponse.json({
       connected: true,
       phone_info: phoneInfo,
@@ -193,79 +204,33 @@ export async function GET() {
  * text, `meta` is what to quote to Meta support. 400 = fix it on the
  * form (token / ids / PIN), 502 = Meta has to change something.
  */
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
-    const supabase = await createClient()
-
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!isAllowedAppOrigin(request)) return NextResponse.json({error: 'Origin not allowed'}, {status: 403})
+    const {supabase, userId, accountId} = await requireRole('admin')
+    const limit = await checkRateLimit('wa-config:' + userId, RATE_LIMITS.adminAction)
+    if (!limit.success) return rateLimitResponse(limit)
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body.access_token !== 'string' || !body.access_token.trim() || body.access_token.length > 4096) {
+      return NextResponse.json({error: 'A valid Meta access token is required.'}, {status: 400})
     }
-
-    const accountId = await resolveAccountId(supabase, user.id)
-    if (!accountId) {
-      return NextResponse.json(
-        { error: 'Your profile is not linked to an account.' },
-        { status: 403 },
-      )
+    if (body.testOnly === true) {
+      const {data, error} = await supabase.from('whatsapp_config').select('phone_number_id').eq('account_id', accountId).maybeSingle()
+      if (error) throw error
+      if (data && data.phone_number_id !== body.phone_number_id)
+        return NextResponse.json({error: 'Test mode cannot replace another number.'}, {status: 409})
+      if (!body.waba_id || body.pin) return NextResponse.json({error: 'Select a test account without a PIN.'}, {status: 400})
     }
-
-    const body = await request.json()
-    return await saveWhatsAppConnection(supabase, user.id, accountId, body)
-  } catch (error) {
-    console.error('Error in WhatsApp config POST:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
+    return await saveWhatsAppConnection(supabase, userId, accountId, body, {testOnly: body.testOnly === true})
+  } catch (error) { return toErrorResponse(error) }
 }
 
-/**
- * DELETE /api/whatsapp/config
- *
- * Removes the authenticated user's WhatsApp configuration row.
- * Used by the "Reset Configuration" button to recover from a corrupted
- * encrypted token (mismatched ENCRYPTION_KEY across environments).
- */
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
   try {
-    const supabase = await createClient()
-
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const accountId = await resolveAccountId(supabase, user.id)
-    if (!accountId) {
-      return NextResponse.json(
-        { error: 'Your profile is not linked to an account.' },
-        { status: 403 },
-      )
-    }
-
-    const { error: deleteError } = await supabase
-      .from('whatsapp_config')
-      .delete()
-      .eq('account_id', accountId)
-
-    if (deleteError) {
-      console.error('Error deleting whatsapp_config:', deleteError)
-      return NextResponse.json(
-        { error: 'Failed to delete configuration' },
-        { status: 500 }
-      )
-    }
-
-    return NextResponse.json({ success: true })
-  } catch (error) {
-    console.error('Error in WhatsApp config DELETE:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
+    if (!isAllowedAppOrigin(request)) return NextResponse.json({error: 'Origin not allowed'}, {status: 403})
+    const {supabase, accountId} = await requireRole('admin')
+    const {error} = await supabase.from('whatsapp_config').delete().eq('account_id', accountId)
+    if (error) throw error
+    return NextResponse.json({success: true})
+  } catch (error) { return toErrorResponse(error) }
 }
