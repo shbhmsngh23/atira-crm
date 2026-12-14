@@ -649,7 +649,10 @@ function InboxPageInner() {
             toggle — which is itself desktop-only — never affects it. */}
         {contactPanelOpen && (
           <div className="hidden lg:block">
-            <ContactSidebar contact={activeContact} />
+            <ContactSidebar contact={activeContact} onPhotoChange={(id, url) => {
+              setActiveContact(current => current?.id === id ? { ...current, avatar_url: url } : current);
+              setResyncToken(n => n + 1);
+            }} />
           </div>
         )}
       </div>

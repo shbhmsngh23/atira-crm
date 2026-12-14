@@ -1301,7 +1301,11 @@ function contactIdentityPatch(
   // on every inbound message from a contact with no WhatsApp profile
   // name.
   const name = identity.name || identity.waUsername
-  if (name && name !== existing.name) patch.name = name
+  const label = existing.name?.trim()
+  const placeholder = !label || label === existing.wa_user_id || label === existing.wa_username ||
+    (existing.wa_username && label === '@' + existing.wa_username) ||
+    (/^\+?[\d ()-]+$/.test(label) && normalizePhone(label) === normalizePhone(existing.phone ?? ''))
+  if (name && placeholder && name !== existing.name) patch.name = name
 
   if (identity.waUserId && identity.waUserId !== existing.wa_user_id) {
     patch.wa_user_id = identity.waUserId

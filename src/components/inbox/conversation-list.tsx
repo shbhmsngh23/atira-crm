@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import { createClient } from "@/lib/backend/client";
 import {
   CONVERSATION_SELECT,
@@ -63,6 +64,9 @@ export function ConversationList({
     { label: t("filterClosed"), value: "closed" },
   ], [t]);
 
+  const { user } = useAuth();
+  const [channel, setChannel] = useState("all");
+  const [assignee, setAssignee] = useState("all");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [loading, setLoading] = useState(true);
@@ -159,7 +163,10 @@ export function ConversationList({
   }, [tags]);
 
   const filtered = useMemo(() => {
-    let result = conversations;
+    let result = conversations.filter(conv =>
+      (channel === "all" || channel === (conv.channel || "whatsapp")) &&
+      (assignee === "all" || (assignee === "mine" ? Boolean(user?.id) && conv.assigned_agent_id === user?.id : !conv.assigned_agent_id))
+    );
 
     if (filter === "unread") {
       result = result.filter((c) => c.unread_count > 0);
@@ -178,17 +185,17 @@ export function ConversationList({
     }
 
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
       result = result.filter((c) => {
         const name = c.contact?.name?.toLowerCase() ?? "";
         const phone = c.contact?.phone?.toLowerCase() ?? "";
         const lastMsg = c.last_message_text?.toLowerCase() ?? "";
-        return name.includes(q) || phone.includes(q) || lastMsg.includes(q);
+        return name.includes(q) || phone.includes(q) || lastMsg.includes(q) || [c.contact?.company, c.contact?.email, c.contact?.wa_username ? "@" + c.contact.wa_username : null].some(field => field?.toLowerCase().includes(q));
       });
     }
 
-    return result;
-  }, [conversations, filter, search, selectedTagIds, selectedCompany]);
+    return result.sort((a,b) => Date.parse(b.last_message_at || b.created_at) - Date.parse(a.last_message_at || a.created_at));
+  }, [conversations, filter, search, selectedTagIds, selectedCompany, channel, assignee, user?.id]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>
@@ -236,6 +243,19 @@ export function ConversationList({
           />
         </div>
 
+        <div className="grid grid-cols-2 gap-2">
+          <select aria-label="Channel" value={channel} onChange={event => setChannel(event.target.value)} className="rounded-md border bg-background px-2 py-1.5 text-xs">
+            <option value="all">All channels</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="instagram">Instagram</option>
+            <option value="messenger">Messenger</option>
+          </select>
+          <select aria-label="Inbox assignment" value={assignee} onChange={event => setAssignee(event.target.value)} className="rounded-md border bg-background px-2 py-1.5 text-xs">
+            <option value="all">All teammates</option>
+            <option value="mine">Assigned to me</option>
+            <option value="unassigned">Unassigned</option>
+          </select>
+        </div>
         <div className="flex flex-wrap items-center gap-1">
           <DropdownMenu>
             <DropdownMenuTrigger className="inline-flex items-center justify-center h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground rounded-md hover:bg-muted">
@@ -476,6 +496,7 @@ function ConversationItem({
         <div className="flex items-center justify-between gap-2">
           <span className="truncate text-sm font-medium text-foreground">
             {displayName}
+            {contact?.wa_username && displayName !== contact.wa_username && <span className="ml-1 text-xs font-normal text-muted-foreground">@{contact.wa_username}</span>}
             {conversation.channel === "instagram" && <Camera aria-label="Instagram" className="ml-1 inline size-3.5 shrink-0 text-pink-500" />}
             {conversation.channel === "messenger" && <MessageCircle aria-label="Facebook Messenger" className="ml-1 inline size-3.5 shrink-0 text-blue-500" />}
           </span>

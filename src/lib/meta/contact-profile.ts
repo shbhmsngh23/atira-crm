@@ -16,7 +16,7 @@ export async function enrichSocialContact(accountId: string, contactId: string, 
   const { data: contact, error } = await client.from('contacts')
     .select('name,avatar_url,instagram_scoped_user_id,messenger_scoped_user_id')
     .eq('id', contactId).eq('account_id', accountId).maybeSingle()
-  if (error || !contact) return false
+  if (error || !contact) { console.warn('[contact profile] contact unavailable', { channel, code:error?.code }); return false }
   const senderId = channel === 'instagram' ? contact.instagram_scoped_user_id : contact.messenger_scoped_user_id
   if (!senderId || !/^\d+$/.test(senderId)) return false
   const fallback = (channel === 'instagram' ? 'Instagram user ' : 'Facebook user ') + senderId.slice(-6)
@@ -53,7 +53,10 @@ export async function enrichSocialContact(accountId: string, contactId: string, 
   if (!contact.avatar_url && profile.profile_pic) {
     try {
       const image = await downloadInstagramProfilePicture(profile.profile_pic)
-      if (!image) return false
+      if (!image) {
+        console.warn('[contact profile] unsupported or expired photo', { channel })
+        return !!name
+      }
       const extension = image.contentType === 'image/png' ? 'png' : image.contentType === 'image/webp' ? 'webp' : 'jpg'
       const key = 'account-' + accountId + '/contact-avatars/' + channel + '/' + contactId + '.' + extension
       await putMediaObject({ bucket: 'chat-media', key, body: image.body, contentType: image.contentType })
@@ -62,7 +65,7 @@ export async function enrichSocialContact(accountId: string, contactId: string, 
       if (save.error) return false
     } catch {
       console.warn('[contact profile] avatar cache failed', { channel })
-      return false
+      return !!name
     }
   }
   return true

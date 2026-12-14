@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { isMetaTestNumber, type SenderInfo } from '@/lib/whatsapp/sender';
+import { WhatsAppLink } from './whatsapp-link';
 import { toast } from 'sonner';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -88,7 +90,9 @@ export function WhatsAppConfig() {
   // in the row). When false, the saved config is metadata-only and
   // Meta will silently drop every inbound event — that's the
   // multi-number bug that prompted this work.
-  const isRegistered = Boolean(config?.registered_at);
+  const [phoneInfo, setPhoneInfo] = useState<SenderInfo | null>(null);
+  const testSender = connectionStatus === 'connected' && isMetaTestNumber(phoneInfo, config?.phone_number_id);
+  const isRegistered = testSender || Boolean(config?.registered_at);
   const lastRegistrationError = config?.last_registration_error ?? null;
 
   const [verifyingRegistration, setVerifyingRegistration] = useState(false);
@@ -145,6 +149,7 @@ export function WhatsAppConfig() {
             setResetReason(null);
             setStatusMessage('');
             setStatusMeta(null);
+            setPhoneInfo(payload.phone_info ?? null);
             setWabaSubscription(payload.waba_subscription ?? null);
           } else {
             setConnectionStatus('disconnected');
@@ -223,6 +228,7 @@ export function WhatsAppConfig() {
         setResetReason(null);
         setStatusMessage('');
         setStatusMeta(null);
+        setPhoneInfo(payload.phone_info ?? null);
         setWabaSubscription(payload.waba_subscription ?? null);
         toast.success(
           payload.phone_info?.verified_name
@@ -457,7 +463,7 @@ export function WhatsAppConfig() {
                     'mb-0 ' + (isRegistered ? 'text-emerald-200' : 'text-amber-200')
                   }
                 >
-                  {isRegistered
+                  {testSender ? 'Meta test sender · ' + phoneInfo?.display_phone_number : isRegistered
                     ? t('registered')
                     : t('notRegistered')}
                 </AlertTitle>
@@ -478,7 +484,7 @@ export function WhatsAppConfig() {
               </Button>
             </div>
             <AlertDescription className="text-muted-foreground mt-2 text-xs leading-relaxed">
-              {isRegistered ? (
+              {testSender ? <span>Only verified test recipients can receive messages. Renew the temporary token before it expires.</span> : isRegistered ? (
                 <span
                   dangerouslySetInnerHTML={{
                     __html: t('subscribedSince', {
@@ -506,11 +512,11 @@ export function WhatsAppConfig() {
                 <p className="font-medium text-foreground">
                   {t('diagnosticLastRun')}
                   <span className={registrationProbe.live ? 'text-emerald-400' : 'text-amber-400'}>
-                    {registrationProbe.live ? t('live') : t('notLive')}
+                    {registrationProbe.live ? testSender ? 'Test endpoint ready' : t('live') : t('notLive')}
                   </span>
                 </p>
                 <ul className="space-y-0.5 text-muted-foreground">
-                  {Object.entries(registrationProbe.checks).map(([k, v]) => (
+                  {Object.entries(registrationProbe.checks).filter(([key]) => !testSender || key !== 'locally_marked_registered').map(([k, v]) => (
                     <li key={k} className="flex items-center gap-1.5">
                       {v === true ? (
                         <CheckCircle2 className="size-3 text-emerald-400 shrink-0" />
@@ -535,6 +541,9 @@ export function WhatsAppConfig() {
           </Alert>
         )}
 
+        {connectionStatus === 'connected' && phoneInfo && config?.phone_number_id === phoneInfo.id && (
+          <WhatsAppLink phone={phoneInfo.display_phone_number} test={testSender} />
+        )}
         {canEditSettings && testingMeta && <TestNumberSetup onConnected={() => {
           if (accountId) void fetchConfig(accountId);
         }} />}

@@ -872,6 +872,13 @@ describe('inbound webhook: contact name backfill (#519 regression guard)', () =>
     expect(h.state.contactUpdates).toHaveLength(0)
   })
 
+  it('keeps an agent label while adding a newly supplied WhatsApp username', async () => {
+    mockFindExistingContact.mockResolvedValue({id:'contact-1', name:'Ada (VIP)', phone:'15551230000'})
+    await runWebhook(TEXT_MESSAGE, [{wa_id:'15551230000',profile:{name:'Ada',username:'@ada'}}])
+    expect(h.state.contactUpdates[0]).toMatchObject({wa_username:'ada'})
+    expect(h.state.contactUpdates[0]).not.toHaveProperty('name')
+  })
+
   it('does adopt a username when that is all Meta gives us', async () => {
     mockFindExistingContact.mockResolvedValue({
       id: 'contact-1',

@@ -26,3 +26,22 @@ it('handles a Messenger first and last name and rejects a different recipient',a
   expect((await getMessengerProfile('123','token')).name).toBe('Test Account')
   await expect(getMessengerProfile('456','token')).rejects.toThrow('mismatch')
 })
+
+it('uses a name and a real picture returned separately for a Messenger sender', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({id:'123',name:'M Test'}))
+    .mockResolvedValueOnce(Response.json({data:{url:'https://lookaside.fbsbx.com/photo',is_silhouette:false}}))
+  vi.stubGlobal('fetch',fetch)
+  expect(await getMessengerProfile('123','token')).toMatchObject({name:'M Test',profile_pic:'https://lookaside.fbsbx.com/photo'})
+  expect(fetch.mock.calls[1][0].pathname).toMatch(/123\/picture$/)
+})
+it('keeps a name without displaying the default silhouette', async () => {
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json({name:'Test'}))
+    .mockResolvedValueOnce(Response.json({data:{url:'https://lookaside.fbsbx.com/empty',is_silhouette:true}})))
+  expect((await getMessengerProfile('123','token')).profile_pic).toBeUndefined()
+})
+it('does not retry profile access denials', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({error:{code:10,message:'access denied'}},{status:403}))
+  vi.stubGlobal('fetch',fetch)
+  await expect(getMessengerProfile('123','token')).rejects.toThrow('access denied')
+  expect(fetch).toHaveBeenCalledTimes(1)
+})

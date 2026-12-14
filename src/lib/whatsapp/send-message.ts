@@ -75,6 +75,7 @@ export class SendMessageError extends Error {
 
 export interface SendMessageParams {
   conversationId: string;
+  agentUserId?: string;
   messageType: string;
   contentText?: string | null;
   mediaUrl?: string | null;
@@ -493,6 +494,7 @@ export async function sendMessageToConversation(
     .insert({
       conversation_id: conversationId,
       sender_type: 'agent',
+      ...(params.agentUserId ? { sender_id: params.agentUserId } : {}),
       content_type: messageType,
       content_text: persistedText,
       media_url: mediaUrl || null,

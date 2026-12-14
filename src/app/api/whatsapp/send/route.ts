@@ -185,6 +185,7 @@ export async function POST(request: Request) {
     // dashboard maps it to the internal `{ error }` shape.
     try {
       const result = await sendMessageToConversation(supabase, accountId, {
+        agentUserId: userId,
         conversationId,
         messageType: message_type,
         contentText: content_text,

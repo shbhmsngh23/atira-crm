@@ -1,3 +1,4 @@
+import { isMetaTestNumber } from '@/lib/whatsapp/sender'
 import { appSubscriptionState } from '@/lib/whatsapp/waba-pairing'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/backend/server'
@@ -100,13 +101,15 @@ export async function GET() {
   }
   const errors: string[] = []
 
+  let testNumber = false
   // 1. Phone metadata
   try {
-    await verifyPhoneNumber({
+    const phone = await verifyPhoneNumber({
       phoneNumberId: config.phone_number_id,
       accessToken,
     })
-    checks.phone_metadata_ok = true
+    checks.phone_metadata_ok = phone.id === config.phone_number_id
+    testNumber = isMetaTestNumber(phone, config.phone_number_id)
   } catch (err) {
     errors.push(
       `Phone metadata check failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -141,10 +144,11 @@ export async function GET() {
   const live =
     checks.phone_metadata_ok &&
     (checks.waba_subscribed_to_app ?? false) &&
-    checks.locally_marked_registered
+    (checks.locally_marked_registered || testNumber)
 
   return NextResponse.json({
     live,
+    test_number: testNumber,
     checks,
     errors,
     last_registration_error: config.last_registration_error ?? null,

@@ -1,3 +1,4 @@
+import { isMetaTestNumber } from './sender'
 // ============================================================
 // Save a WhatsApp connection for an account: validate the ids, verify
 // the number with Meta, register it (when a PIN is given), subscribe
@@ -160,9 +161,7 @@ export async function saveWhatsAppConnection(
     return metaFailure(err, 'verify_number', metaCtx)
   }
 
-  if (options.testOnly && (phoneInfo.id !== phone_number_id ||
-      !/^1555\d{7}$/.test(phoneInfo.display_phone_number.replace(/\D/g, '')) ||
-      phoneInfo.verified_name?.trim().toLowerCase() !== 'test number')) {
+  if (options.testOnly && !isMetaTestNumber(phoneInfo, phone_number_id)) {
     return NextResponse.json({ error: 'Only Meta test numbers are allowed here.' }, { status: 400 })
   }
 

@@ -1,3 +1,9 @@
+class GraphError extends Error {
+  constructor(message: string, readonly code?: number, readonly status?: number) {
+    super(message)
+  }
+}
+
 const version = process.env.META_GRAPH_API_VERSION || 'v27.0'
 
 export interface FacebookPage {
@@ -13,8 +19,8 @@ async function graph<T>(url: URL, token: string, init?: RequestInit): Promise<T>
     signal: AbortSignal.timeout(8000),
     headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${token}` },
   })
-  const payload = await response.json().catch(() => ({})) as { error?: { message?: string } }
-  if (!response.ok) throw new Error(payload.error?.message || `Meta request failed (${response.status})`)
+  const payload = await response.json().catch(() => ({})) as { error?: { message?: string; code?: number } }
+  if (!response.ok || payload.error) throw new GraphError(payload.error?.message || 'Meta request failed', payload.error?.code, response.status)
   return payload as T
 }
 
@@ -55,12 +61,29 @@ export async function getMessengerPageName(pageId: string, pageToken: string): P
 export async function getMessengerProfile(senderId: string, token: string) {
   if (!/^\d+$/.test(senderId)) throw new Error('Invalid Messenger sender')
   const url = new URL('https://graph.facebook.com/' + version + '/' + senderId)
-  url.searchParams.set('fields', 'first_name,last_name,profile_pic')
-  const user = await graph<{id?: string; first_name?: string; last_name?: string; profile_pic?: string}>(url, token)
-  if (user.id && user.id !== senderId) throw new Error('Messenger sender mismatch')
-  return {
-    username: undefined,
-    name: [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || undefined,
-    profile_pic: user.profile_pic,
+  type Profile = { id?: string; name?: string; first_name?: string; last_name?: string; profile_pic?: string }
+  const read = async (fields: string) => {
+    url.searchParams.set('fields', fields)
+    const profile = await graph<Profile>(url, token)
+    if (profile.id && profile.id !== senderId) throw new Error('Messenger sender mismatch')
+    return profile
   }
+  let user: Profile
+  try {
+    user = await read('name,first_name,last_name,profile_pic')
+  } catch (error) {
+    if (!(error instanceof GraphError)) throw error
+    console.warn('[contact profile] messenger lookup', { status: error.status, code: error.code })
+    // Older field sets can reject the combined query. Never retry access or token errors.
+    if (error.code !== 100) throw error
+    user = await read('first_name,last_name,profile_pic')
+  }
+  const name = user.name?.trim() || [user.first_name, user.last_name].filter(Boolean).join(' ').trim()
+  let photo = user.profile_pic
+  if (!photo && name) {
+    const picture = new URL(url.origin + url.pathname + '/picture?type=large&redirect=false')
+    const result = await graph<{data?: {is_silhouette?: boolean; url?: string}}>(picture, token).catch(() => null)
+    if (result?.data?.is_silhouette === false) photo = result.data.url
+  }
+  return { username: undefined, name: name || undefined, profile_pic: photo }
 }

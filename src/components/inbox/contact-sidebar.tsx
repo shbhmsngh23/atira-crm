@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/backend/client";
 import { useAuth } from "@/hooks/use-auth";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { Contact, Deal, ContactNote, Tag } from "@/types";
 import {
@@ -24,13 +25,46 @@ import { contactHandle } from "@/lib/whatsapp/wa-identity";
 
 interface ContactSidebarProps {
   contact: Contact | null;
+  onPhotoChange?: (contactId: string, url: string) => void;
 }
 
-export function ContactSidebar({ contact }: ContactSidebarProps) {
+export function ContactSidebar({ contact, onPhotoChange }: ContactSidebarProps) {
   const tSidebar = useTranslations("Inbox.sidebar");
   const tThread = useTranslations("Inbox.messageThread");
 
   const { accountId } = useAuth();
+  const [uploading, setUploading] = useState(false);
+  async function savePhoto(file?: File) {
+    if (!contact || !accountId || !file || uploading) return;
+    if (file.size > 2097152 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      toast.error("Choose a JPEG, PNG or WebP up to 2 MB.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const image = await createImageBitmap(file);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 320;
+      const size = Math.min(image.width, image.height);
+      canvas.getContext("2d")!.drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,320,320);
+      image.close();
+      const photo = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve,"image/jpeg",0.9));
+      if (!photo) throw new Error();
+      const form = new FormData();
+      form.set("bucket","chat-media");
+      form.set("file", photo, "contact.jpg");
+      const response = await fetch("/api/media", { method:"POST", body: form });
+      if (!response.ok) throw new Error();
+      const { url } = await response.json();
+      if (!url?.startsWith("/api/media?")) throw new Error();
+      const result = await createClient().from("contacts").update({avatar_url:url})
+        .eq("account_id",accountId).eq("id",contact.id).select("id").single();
+      if (result.error || !result.data) throw new Error();
+      onPhotoChange?.(contact.id,url);
+      toast.success("Contact photo saved");
+    } catch { toast.error("Could not save this contact photo."); }
+    finally { setUploading(false); }
+  }
   const [copied, setCopied] = useState(false);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [notes, setNotes] = useState<ContactNote[]>([]);
@@ -154,6 +188,12 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
             <h3 className="mt-3 text-sm font-semibold text-foreground">
               {displayName}
             </h3>
+            {contact.wa_username && contact.phone && <p className="text-xs text-muted-foreground">@{contact.wa_username}</p>}
+            <label className="mt-1 text-xs font-medium text-primary cursor-pointer hover:underline focus-within:underline">
+              {uploading ? "Saving…" : contact.avatar_url ? "Change photo" : "Add contact photo"}
+              <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={uploading}
+                onChange={e => { void savePhoto(e.target.files?.[0]); e.target.value = ""; }} />
+            </label>
             {contact.company && (
               <p className="text-xs text-muted-foreground">{contact.company}</p>
             )}
@@ -161,7 +201,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
 
           {/* Phone */}
           <div className="mt-4 space-y-2">
-            <button
+            {contactHandle(contact) && <button
               onClick={handleCopyPhone}
               className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted"
             >
@@ -174,7 +214,7 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
               ) : (
                 <Copy className="h-3 w-3 text-muted-foreground" />
               )}
-            </button>
+            </button>}
 
             {contact.email && (
               <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground">
