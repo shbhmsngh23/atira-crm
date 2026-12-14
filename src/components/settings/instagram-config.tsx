@@ -65,18 +65,22 @@ export function InstagramConfig() {
     setSaving(true)
     try {
       const fb = await loadFacebookSdk(oauth.appId, oauth.graphVersion)
-      fb.login(async (result) => {
+      // Facebook's SDK passes this callback through its popup bridge and
+      // expects a plain function. Do the async API calls in a detached task.
+      fb.login((result) => {
         const code = result.authResponse?.code
         if (!code) { setSaving(false); toast.message('Meta sign-in was cancelled.'); return }
-        try {
-          const response = await fetch('/api/instagram/oauth/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })
-          const data = await response.json()
-          if (!response.ok) throw new Error(data.error || 'Could not retrieve Instagram accounts')
-          const choices = data.accounts as InstagramAccount[]
-          if (choices.length === 1) await completeOAuth(choices[0].id)
-          else { setAccounts(choices); setSelectedAccountId(choices[0]?.id || '') }
-        } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not connect Instagram') }
-        finally { setSaving(false) }
+        void (async () => {
+          try {
+            const response = await fetch('/api/instagram/oauth/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })
+            const data = await response.json()
+            if (!response.ok) throw new Error(data.error || 'Could not retrieve Instagram accounts')
+            const choices = data.accounts as InstagramAccount[]
+            if (choices.length === 1) await completeOAuth(choices[0].id)
+            else { setAccounts(choices); setSelectedAccountId(choices[0]?.id || '') }
+          } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not connect Instagram') }
+          finally { setSaving(false) }
+        })()
       }, { config_id: oauth.configId, response_type: 'code', override_default_response_type: true, extras: { setup: {}, sessionInfoVersion: '3' } })
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not start Meta sign-in'); setSaving(false) }
   }

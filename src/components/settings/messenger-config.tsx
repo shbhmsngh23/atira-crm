@@ -62,18 +62,23 @@ export function MessengerConfig() {
     setBusy(true)
     try {
       const sdk = await loadFacebookSdk(oauth.appId, oauth.graphVersion)
-      sdk.login(async (result) => {
+      // Facebook's SDK crosses the callback through its popup bridge and
+      // rejects AsyncFunction callbacks. Keep the SDK callback synchronous;
+      // do asynchronous work in a detached task below it.
+      sdk.login((result) => {
         const code = result.authResponse?.code
         if (!code) { setBusy(false); toast.message('Facebook sign-in was cancelled.'); return }
-        try {
-          const response = await fetch('/api/messenger/oauth/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })
-          const data = await response.json()
-          if (!response.ok) throw new Error(data.error || 'Could not retrieve Facebook Pages')
-          const choices = data.pages as Page[]
-          if (choices.length === 1) await complete(choices[0].id)
-          else { setPages(choices); setSelected(choices[0]?.id || '') }
-        } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not connect Facebook Page') }
-        finally { setBusy(false) }
+        void (async () => {
+          try {
+            const response = await fetch('/api/messenger/oauth/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })
+            const data = await response.json()
+            if (!response.ok) throw new Error(data.error || 'Could not retrieve Facebook Pages')
+            const choices = data.pages as Page[]
+            if (choices.length === 1) await complete(choices[0].id)
+            else { setPages(choices); setSelected(choices[0]?.id || '') }
+          } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not connect Facebook Page') }
+          finally { setBusy(false) }
+        })()
       }, { config_id: oauth.configId, response_type: 'code', override_default_response_type: true, extras: { setup: {} } })
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not start Facebook sign-in'); setBusy(false) }
   }
