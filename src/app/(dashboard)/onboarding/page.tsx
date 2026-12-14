@@ -43,7 +43,7 @@ export default function OnboardingPage() {
         <h1 className="text-2xl font-semibold">Choose a plan for your workspace</h1>
         {billing.usable ? <Button onClick={()=>setStage(2)}>{billing.subscription.status==='trialing'?'Continue with trial':'Continue with current plan'}</Button>
           : <Button variant="outline" onClick={()=>setVersion(v=>v+1)}>Check payment status</Button>}
-        <BillingSettings key={version}/>
+        <BillingSettings plansOnly key={version}/>
       </> : stage===2 ? <>
         <h1 className="text-2xl font-semibold">Connect your business</h1>
         <MetaBusinessConnect onConnected={()=>setStage(3)}/>

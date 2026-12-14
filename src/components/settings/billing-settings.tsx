@@ -18,6 +18,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Check, Loader2, Minus } from 'lucide-react';
 
+import { WalletPanel, MetaPaymentPanel } from './payment-panels';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -51,6 +52,7 @@ interface BillingResponse {
   hadTrial: boolean;
   usage: { members: number; automations: number };
   plans: CatalogPlan[];
+  wabaId?: string | null;
   checkoutEnabled: boolean;
   canManage: boolean;
 }
@@ -63,7 +65,12 @@ const STATUS_BADGE: Record<SubscriptionStatus, 'secondary' | 'outline' | 'destru
   cancelled: 'outline',
 };
 
-export function BillingSettings() {
+export function BillingSettings({plansOnly = false}:{plansOnly?:boolean} = {}) {
+  const [section, setSection] = useState<'plans'|'wallet'|'meta'>(() => {
+    if (typeof window === 'undefined' || plansOnly) return 'plans';
+    const target = new URLSearchParams(window.location.search).get('section');
+    return target === 'wallet' || target === 'meta' ? target : 'plans';
+  });
   const t = useTranslations('Billing');
   const format = useFormatter();
 
@@ -157,7 +164,7 @@ export function BillingSettings() {
   }
 
   if (!data) {
-    return <p className="py-10 text-sm text-muted-foreground">{t('loadFailed')}</p>;
+    return <div role="alert" className="py-10 text-sm">{t('loadFailed')} <Button variant="outline" onClick={()=>void load()}>Retry</Button></div>;
   }
 
   const { plan, subscription, usage } = data;
@@ -200,6 +207,15 @@ export function BillingSettings() {
   return (
     <div>
       <SettingsPanelHead title={t('title')} description={t('desc')} />
+      {!plansOnly && data.canManage && <nav aria-label="Billing sections" className="mb-5 flex flex-wrap gap-1 rounded-xl border bg-muted/50 p-1">
+        {(['plans','wallet','meta'] as const).map((key,i)=><Button type="button" key={key}
+          onClick={()=>setSection(key)} aria-pressed={key===section}
+          variant={key===section?'secondary':'ghost'} className={cn('flex-1',section===key && 'bg-background shadow-sm')}>
+          {['Subscription','AI wallet','WhatsApp billing'][i]}
+        </Button>)}
+      </nav>}
+      {!plansOnly && data.canManage && section==='wallet' ? <WalletPanel eligible={data.usable && data.plan.feature_ai} /> :
+       !plansOnly && data.canManage && section==='meta' ? <MetaPaymentPanel wabaId={data.wabaId}/> : <>
 
       <Card className="mb-6">
         <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between">
@@ -382,6 +398,7 @@ export function BillingSettings() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </>}
     </div>
   );
 }

@@ -202,13 +202,13 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-foreground">{t('embeddedTitle')}</CardTitle>
+        <CardTitle className="text-foreground">WhatsApp Embedded Signup</CardTitle>
         <CardDescription className="text-muted-foreground">{t('embeddedDesc')}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <Button onClick={() => void start()} disabled={busy || !settings?.enabled}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />}
-          {busy ? t('embeddedConnecting') : 'Continue with Facebook'}
+          {busy ? t('embeddedConnecting') : 'Connect WhatsApp with Facebook'}
         </Button>
         {busy && !saving && <Button variant="ghost" onClick={cancel}>Cancel sign-in</Button>}
         {!settings?.enabled && <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-muted-foreground"><AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-500" /><span>Meta sign-in is not enabled yet. Atira CRM is finishing its Facebook Login for Business setup. Once enabled, you will sign in to Facebook and choose your business and WhatsApp number here.</span></div>}

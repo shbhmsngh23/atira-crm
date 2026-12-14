@@ -1,0 +1,331 @@
+// Run npm run dev -- --hostname 127.0.0.1 --port 3168 before npm run test:ui.
+// The browser uses synthetic in-memory API responses. No live API calls or external messages.
+import { chromium } from 'playwright-core';
+import { randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
+const base = 'http://127.0.0.1:3168';
+const id = randomUUID(),
+  account_id = randomUUID();
+const user = {
+  id,
+  email: 'tester@example.invalid',
+  user_metadata: { full_name: 'Test Owner' },
+};
+const account = { id: account_id, name: 'QA', default_currency: 'INR' };
+const db = {
+  profiles: [
+    {
+      id,
+      user_id: id,
+      account_id,
+      account_role: 'owner',
+      role: 'admin',
+      full_name: 'Test Owner',
+      email: user.email,
+    },
+  ],
+  accounts: [account],
+  contacts: [{ id: randomUUID(), name: 'Test Customer', phone: '15550000100' }],
+  message_templates: [
+    {
+      id: randomUUID(),
+      name: 'test_hello',
+      language: 'en_US',
+      category: 'Utility',
+      body_text: 'Hello',
+      status: 'APPROVED',
+      components: [{ type: 'BODY', text: 'Hello' }],
+    },
+  ],
+};
+const plan = {
+  id: 'trial',
+  name: 'Free trial',
+  feature_ai: true,
+  max_members: 3,
+  max_automations: 10,
+};
+let total = 0;
+const flows = [],
+  agents = [];
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const ctx = await browser.newContext({
+      viewport: { width: 1380, height: 900 },
+    });
+    await ctx.addCookies(
+      ['atira_access_token', 'atira_id_token'].map((name) => ({
+        name,
+        value: 'local-fixture',
+        url: base,
+      }))
+    );
+    await ctx.route('**/*', async (r) => {
+      const req = r.request(),
+        url = new URL(req.url()),
+        path = url.pathname;
+      if (url.origin !== base) return r.abort();
+      if (!path.startsWith('/api/')) return r.continue();
+      const send = (json) => r.fulfill({ json });
+      const method = req.method();
+      const data = req.postData() ? JSON.parse(req.postData()) : {};
+      if (path === '/api/auth/session')
+        return send({ user, session: { user } });
+      if (path === '/api/billing')
+        return send({
+          plan,
+          subscription: {
+            status: 'trialing',
+            plan_id: 'trial',
+            suspended_at: null,
+            razorpay_subscription_id: null,
+          },
+          wabaId: '1234567890',
+          plans: [],
+          usage: { members: 1, automations: 0 },
+          hadTrial: true,
+          trialDaysLeft: 14,
+          usable: true,
+          canManage: true,
+        });
+      if (path.startsWith('/api/db/')) {
+        const key = path.split('/').at(-1);
+        if (method === 'HEAD')
+          return r.fulfill({
+            status: 200,
+            headers: { 'content-range': '*/' + total },
+          });
+        const rows = (db[key] ??= []);
+        let result = rows.filter((x) =>
+          Array.from(url.searchParams.entries()).every(
+            ([k, v]) =>
+              !v.startsWith('eq.') ||
+              x[k] === undefined ||
+              String(x[k]) === v.slice(3)
+          )
+        );
+        if (method === 'POST') {
+          result = [data]
+            .flat()
+            .map((item) => ({
+              id: randomUUID(),
+              created_at: new Date().toISOString(),
+              ...item,
+            }));
+          rows.push(...result);
+        }
+        if (method === 'PATCH')
+          for (const row of result) Object.assign(row, data);
+        if (method === 'DELETE')
+          db[key] = rows.filter((x) => !result.includes(x));
+        return send(
+          req.headers()['accept']?.includes('object')
+            ? (result[0] ?? null)
+            : result
+        );
+      }
+      if (path === '/api/flows/templates') return send({ templates: [] });
+      if (path === '/api/flows' && method === 'POST') {
+        const flow = {
+          status: 'draft',
+          ...data,
+          id: randomUUID(),
+          updated_at: new Date().toISOString(),
+          is_active: false,
+        };
+        flows.push(flow);
+        return send({ flow });
+      }
+      if (path === '/api/flows') return send({ flows });
+      if (path.startsWith('/api/flows/'))
+        return send({ flow: flows[0], nodes: [], edges: [] });
+      if (path === '/api/automations' && method === 'POST') {
+        const a = {
+          ...data,
+          id: randomUUID(),
+          created_at: new Date().toISOString(),
+        };
+        (db.automations ??= []).push(a);
+        return send({ automation: a });
+      }
+      if (path.startsWith('/api/automations/'))
+        return send({ automation: db.automations[0], steps: [] });
+      if (path === '/api/ai/agents' && method === 'POST') {
+        const agent = { ...data, id: randomUUID() };
+        agents.push(agent);
+        return send({ agent });
+      }
+      if (path === '/api/ai/agents')
+        return send({
+          agents,
+          models: [
+            {
+              provider: 'openai',
+              model: 'gpt-4o-mini',
+              input_credits_per_million: 5,
+              output_credits_per_million: 10,
+            },
+          ],
+        });
+      if (path === '/api/ai/credits')
+        return send({
+          available_credits: 500,
+          reserved_credits: 0,
+          ledger: [],
+          models: [
+            {
+              provider: 'openai',
+              model: 'test',
+              input_credits_per_million: 2,
+              output_credits_per_million: 8,
+            },
+          ],
+          packages: [
+            { id: 'pack', name: 'Small', amount_paise: 5000, credits: 500 },
+          ],
+          payments_enabled: true,
+        });
+      if (
+        path === '/api/meta/business-connect' ||
+        path === '/api/whatsapp/embedded-signup'
+      )
+        return send({ enabled: true });
+      return send({});
+    });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(4500);
+    p.on('pageerror', (e) => {
+      process.exitCode = 1;
+      console.log('PAGE ERROR', e.message.slice(0, 120));
+    });
+    const go = async (path) => {
+      await p.goto(base + path, { timeout: 50000 });
+      await p.waitForTimeout(1700);
+    };
+    const button = (name) =>
+      p.getByRole('button', { name, exact: true }).first();
+    const click = async (name) => button(name).click();
+    const show = async () =>
+      console.log(
+        (await p.locator('body').innerText())
+          .split('Test Owner')
+          .at(-1)
+          .slice(-450)
+      );
+    const exercise = async (name, fn) => {
+      try {
+        await fn();
+        console.log('PASS', name);
+      } catch (e) {
+        process.exitCode = 1;
+        console.log('FAIL', name, e.message.slice(0, 140));
+        await show();
+      }
+    };
+    await exercise('broadcast audience', async () => {
+      await go('/broadcasts/new');
+      await p.getByText('test_hello', { exact: true }).click();
+      await click('Next');
+      await p.waitForTimeout(700);
+      await p.getByText('All Contacts', { exact: true }).waitFor();
+      assert.equal(await button('Next').isDisabled(), true);
+      total = 1;
+      await go('/broadcasts/new');
+      await p.getByText('test_hello', { exact: true }).click();
+      await click('Next');
+      await click('Next');
+      await click('Next');
+      await p.locator('input[placeholder]').first().fill('QA campaign');
+      await p.getByRole('button', { name: /Save as Draft/i }).click();
+      await p.waitForTimeout(700);
+      assert.equal(db.broadcasts[0].status, 'draft');
+    });
+    await exercise('pipeline', async () => {
+      await go('/pipelines');
+      await click('Add Pipeline');
+      await p.getByPlaceholder(/Enterprise Sales/).fill('Sales QA');
+      await p
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Create Pipeline' })
+        .click();
+      await p.waitForTimeout(800);
+      assert(db.pipelines.find((x) => x.name === 'Sales QA'));
+      assert(db.pipeline_stages.length >= 5);
+      await click('Add Deal');
+      await p.getByPlaceholder('Deal title').fill('QA Deal');
+      await p
+        .getByRole('dialog')
+        .locator('select')
+        .first()
+        .selectOption({ label: 'Test Customer' });
+      await click('Create Deal');
+      await p.waitForTimeout(750);
+      assert.equal(db.deals[0].title, 'QA Deal');
+      await go('/pipelines');
+      assert(db.pipeline_stages.length >= 5);
+    });
+    await exercise('automation draft', async () => {
+      await go('/automations/new');
+      await p.getByPlaceholder('Untitled automation').fill('Test Automation');
+      await click('Save Draft');
+      await p.waitForTimeout(900);
+      assert(db.automations?.length);
+      assert.equal(db.automations[0].is_active, false);
+    });
+    await exercise('flow draft', async () => {
+      await go('/flows');
+      await click('New flow');
+      await p.getByPlaceholder(/Welcome menu/).fill('Test Flow');
+      await click('Create blank flow');
+      await p.waitForTimeout(1200);
+      assert.equal(flows[0].name, 'Test Flow');
+      await go('/flows');
+      await p.getByText('Test Flow').first().waitFor();
+    });
+    await exercise('agent draft', async () => {
+      await go('/agents');
+      await click('New agent');
+      await p.fill('#agent-name', 'Billing agent');
+      await p.selectOption('#agent-key-source', 'platform');
+      await p.fill('#agent-prompt', 'Offer a human handoff for billing.');
+      await click('Create agent');
+      await p.waitForTimeout(1100);
+      assert.equal(agents[0].is_active, false);
+      await go('/agents');
+      await p.getByText('Billing agent', { exact: true }).first().waitFor();
+      await click('Edit');
+      assert.equal(
+        await p.inputValue('#agent-prompt'),
+        'Offer a human handoff for billing.'
+      );
+    });
+    await exercise('trial to Meta', async () => {
+      await go('/onboarding');
+      await click('Continue with trial');
+      await p.getByText('Connect your business', { exact: true }).waitFor();
+      await click('Back to plans');
+      await button('Continue with trial').waitFor();
+    });
+    await exercise('billing sections', async () => {
+      await go('/settings?tab=billing');
+      await click('AI wallet');
+      await p.selectOption('select[aria-label="Credit package"]', 'pack');
+      assert.equal(
+        await p.getByRole('button', { name: /Pay ₹50/ }).isEnabled(),
+        true
+      );
+      await click('WhatsApp billing');
+      assert.equal(
+        await p
+          .getByRole('link', { name: /Manage payment method/ })
+          .getAttribute('href'),
+        'https://business.facebook.com/billing_hub'
+      );
+      await click('Subscription');
+      await p.getByRole('radio', { name: /Yearly/ }).click();
+    });
+  } finally {
+    await browser.close();
+  }
+})();

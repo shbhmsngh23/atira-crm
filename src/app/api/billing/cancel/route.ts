@@ -7,7 +7,8 @@
 // we only mark `cancel_at_period_end` so the Billing panel can say so.
 // ============================================================
 
-import { NextResponse } from 'next/server';
+import { isAllowedAppOrigin } from '@/lib/backend/origin';
+import { NextRequest, NextResponse } from 'next/server';
 
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { loadBillingState } from '@/lib/billing/server';
@@ -15,8 +16,9 @@ import { RazorpayError, cancelSubscriptionAtCycleEnd } from '@/lib/billing/razor
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit';
 
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
+    if (!isAllowedAppOrigin(request)) return NextResponse.json({error:'Origin not allowed'}, {status:403})
     const ctx = await requireRole('admin');
 
     const limit = await checkRateLimit(`admin:billingCancel:${ctx.userId}`, RATE_LIMITS.adminAction);

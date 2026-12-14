@@ -37,7 +37,7 @@ export class RazorpayError extends Error {
 }
 
 export function isRazorpayConfigured(): boolean {
-  return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+  return Boolean(/^rzp_(test|live)_[A-Za-z0-9]+$/.test(process.env.RAZORPAY_KEY_ID ?? '') && process.env.RAZORPAY_KEY_SECRET?.trim() && process.env.RAZORPAY_WEBHOOK_SECRET?.trim());
 }
 
 async function razorpayRequest<T>(
@@ -162,4 +162,10 @@ export function verifyWebhookSignature(
   const presented = signature.trim().toLowerCase();
   if (presented.length !== expected.length) return false;
   return timingSafeEqual(Buffer.from(presented), Buffer.from(expected));
+}
+
+/** Only a complete INR settlement for the stored package amount can fund the wallet. */
+export function matchesCreditPayment(link: {currency?: string; amount_paid?: number; amount?: number}, expected: number) {
+  return Number.isSafeInteger(expected) && expected > 0 && link.currency === 'INR' &&
+    link.amount === expected && link.amount_paid === expected;
 }

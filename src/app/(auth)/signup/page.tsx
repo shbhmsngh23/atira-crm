@@ -126,7 +126,15 @@ function SignupPageInner() {
                 <Input id="confirmationCode" autoComplete="one-time-code" inputMode="numeric" value={confirmationCode} onChange={(event) => setConfirmationCode(event.target.value)} required className="border-border bg-muted text-foreground" />
               </div>
               <Button type="submit" disabled={loading} className="w-full bg-primary text-primary-foreground">{loading ? t("verifying") : t("verifyCode")}</Button>
+              <Button type="button" variant="ghost" disabled={loading} onClick={()=>{
+                setSuccess(false);
+                setConfirmationCode("");
+                setError(null);
+                setPassword("");
+                setConfirmPassword("");
+              }}>Change email address</Button>
             </form>}
+            {confirmed && error && <p role="alert" className="mb-3 text-sm">{error}</p>}
             <Link href={inviteToken ? `/login?invite=${encodeURIComponent(inviteToken)}` : confirmed ? "/login?setup=1" : "/login"}>
               <Button variant="outline" className="w-full border-border text-muted-foreground hover:bg-muted hover:text-foreground">{t("backToSignIn")}</Button>
             </Link>

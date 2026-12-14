@@ -80,7 +80,8 @@ export default function PipelinesPage() {
       .order("created_at");
     if (error) {
       console.error("Failed to load pipelines:", error.message);
-      return [];
+      toast.error("Could not load pipelines. Refresh to retry.");
+      return null;
     }
     return data ?? [];
   }, [supabase]);
@@ -135,7 +136,8 @@ export default function PipelinesPage() {
       color: s.color,
       position: s.position,
     }));
-    await supabase.from("pipeline_stages").insert(stagesPayload);
+    const {error: stageError} = await supabase.from("pipeline_stages").insert(stagesPayload);
+    if (stageError) toast.error("Could not add default stages. Open pipeline settings to add stages.");
 
     return pipeline as Pipeline;
   }, [supabase, accountId]);
@@ -147,13 +149,15 @@ export default function PipelinesPage() {
       setLoading(true);
       let list = await loadPipelines();
 
-      if (list.length === 0 && !seedAttempted.current) {
+      if (cancelled) return;
+      if (list && list.length === 0 && accountId && canEditSettings && !seedAttempted.current) {
         seedAttempted.current = true;
         const seeded = await seedDefaultPipeline();
         if (seeded) list = await loadPipelines();
       }
 
       if (cancelled) return;
+      if (!list) { setLoading(false); return; }
       setPipelines(list);
       if (list.length > 0) {
         setSelectedPipelineId((prev) =>
@@ -167,7 +171,7 @@ export default function PipelinesPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadPipelines, seedDefaultPipeline]);
+  }, [loadPipelines, seedDefaultPipeline, accountId, canEditSettings]);
 
   // Load stages + deals whenever selected pipeline changes.
   // Clearing on no-selection is a legitimate sync with URL/prop
@@ -198,6 +202,7 @@ export default function PipelinesPage() {
 
   const refreshPipelines = useCallback(async () => {
     const list = await loadPipelines();
+    if (!list) return;
     setPipelines(list);
     if (list.length === 0) setSelectedPipelineId("");
     else if (!list.some((p) => p.id === selectedPipelineId))
@@ -285,14 +290,15 @@ export default function PipelinesPage() {
       color: s.color,
       position: s.position,
     }));
-    await supabase.from("pipeline_stages").insert(stagesPayload);
+    const {error: stageError} = await supabase.from("pipeline_stages").insert(stagesPayload);
 
     setNewPipelineName("");
     setNewPipelineOpen(false);
     setSelectedPipelineId(pipeline.id);
     await refreshPipelines();
     setCreating(false);
-    toast.success(t("toastPipelineCreated"));
+    if (stageError) toast.error("Pipeline saved without stages. Open pipeline settings to add stages.");
+    else toast.success(t("toastPipelineCreated"));
   }
 
   const selectedPipeline = pipelines.find((p) => p.id === selectedPipelineId);

@@ -49,7 +49,12 @@ export async function GET() {
       countUsage(ctx.accountId, 'automations'),
     ]);
 
+    const canManage = hasMinRole(ctx.role,'admin');
+    const { data: whatsapp } = canManage
+      ? await ctx.supabase.from('whatsapp_config').select('waba_id').eq('account_id',ctx.accountId).maybeSingle()
+      : { data:null };
     return NextResponse.json({
+      wabaId: whatsapp?.waba_id || null,
       plan: state.plan,
       // The reason is an internal note for platform admins.
       subscription: { ...state.subscription, suspended_reason: null },

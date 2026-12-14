@@ -1,3 +1,4 @@
+import { matchesCreditPayment } from '@/lib/billing/razorpay';
 // ============================================================
 // POST /api/billing/webhook — Razorpay subscription events.
 //
@@ -34,7 +35,7 @@ interface RazorpayWebhookBody {
   event?: string;
   payload?: {
     subscription?: { entity?: RazorpaySubscriptionEntity };
-    payment_link?: { entity?: { id?: string; status?: string; amount_paid?: number; amount?: number } };
+    payment_link?: { entity?: { id?: string; status?: string; currency?: string; amount_paid?: number; amount?: number } };
   };
 }
 
@@ -89,7 +90,7 @@ export async function POST(request: Request) {
       console.error('[billing/webhook] paid AI credit link has no local record:', paymentLink.id)
       return NextResponse.json({ error: 'Payment link record not found' }, { status: 500 })
     }
-    if (Number(paymentLink.amount_paid ?? 0) < Number(record.amount_paise)) {
+    if (!matchesCreditPayment(paymentLink, Number(record.amount_paise))) {
       console.error('[billing/webhook] paid AI credit link amount mismatch:', paymentLink.id)
       return NextResponse.json({ error: 'Payment amount mismatch' }, { status: 400 })
     }

@@ -21,6 +21,7 @@ type AiAgent = {
   id: string
   name: string
   description: string | null
+  system_prompt: string | null
   provider: AiProvider
   model: string
   key_source: 'byok' | 'platform'
@@ -111,6 +112,7 @@ export function AiAgentsManager() {
       ...EMPTY,
       name: agent.name,
       description: agent.description ?? '',
+      system_prompt: agent.system_prompt ?? '',
       provider: agent.provider,
       model: agent.model,
       key_source: agent.key_source ?? 'byok',
@@ -251,7 +253,15 @@ export function AiAgentsManager() {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2"><Label htmlFor="agent-name">Name</Label><Input id="agent-name" value={form.name} onChange={(e) => update('name', e.target.value)} placeholder="Sales assistant" /></div>
             <div className="space-y-2"><Label htmlFor="agent-description">Description (optional)</Label><Input id="agent-description" value={form.description} onChange={(e) => update('description', e.target.value)} placeholder="Answers product and pricing questions" /></div>
-            <div className="space-y-2 md:col-span-2"><Label htmlFor="agent-key-source">AI billing</Label><select id="agent-key-source" value={form.key_source} onChange={(e) => update('key_source', e.target.value as 'byok' | 'platform')} className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"><option value="byok">Use my own API key</option><option value="platform">Use Atira AI credits</option></select><p className="text-xs text-muted-foreground">Atira AI calls use prepaid credits from this workspace. Model availability and rates are set by the platform administrator.</p></div>
+            <div className="space-y-2 md:col-span-2"><Label htmlFor="agent-key-source">AI billing</Label><select id="agent-key-source" value={form.key_source} onChange={(e) => {
+              const source = e.target.value === 'platform' ? 'platform' : 'byok'
+              setForm(current => {
+                const selected = models.find(m => m.provider === current.provider && m.model === current.model) ?? (models.length === 1 ? models[0] : undefined)
+                return { ...current, key_source: source, api_key: '', embeddings_api_key: '',
+                  provider: source === 'platform' ? selected?.provider ?? current.provider : current.provider,
+                  model: source === 'platform' ? selected?.model ?? '' : AI_PROVIDER_DEFAULT_MODEL[current.provider] }
+              })
+            }} className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"><option value="byok">Use my own API key</option><option value="platform" disabled={!models.length}>{models.length ? "Use Atira AI credits" : "Atira AI unavailable · no enabled models"}</option></select><p className="text-xs text-muted-foreground">Atira AI calls use prepaid credits from this workspace. Model availability and rates are set by the platform administrator.</p></div>
             <div className="space-y-2"><Label htmlFor="agent-provider">Model provider</Label><select id="agent-provider" value={form.provider} disabled={form.key_source === 'platform'} onChange={(e) => { const provider = e.target.value as AiProvider; update('provider', provider); if (form.model === AI_PROVIDER_DEFAULT_MODEL[form.provider]) update('model', AI_PROVIDER_DEFAULT_MODEL[provider]) }} className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"><option value="openai">OpenAI / ChatGPT</option><option value="anthropic">Anthropic / Claude</option><option value="gemini">Google Gemini</option></select></div>
             <div className="space-y-2"><Label htmlFor="agent-model">{form.key_source === 'platform' ? 'Available model' : 'Model ID'}</Label>{form.key_source === 'platform' ? <select id="agent-model" value={`${form.provider}:${form.model}`} onChange={(e) => { const selected = models.find((item) => `${item.provider}:${item.model}` === e.target.value); if (selected) { update('provider', selected.provider); update('model', selected.model) } }} className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"><option value="">Choose a model</option>{models.map((item) => <option key={`${item.provider}:${item.model}`} value={`${item.provider}:${item.model}`}>{item.provider} · {item.model}</option>)}</select> : <Input id="agent-model" value={form.model} onChange={(e) => update('model', e.target.value)} />}</div>
             {form.key_source === 'platform' ? <div className="md:col-span-2 rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">Current workspace balance: <strong className="text-foreground">{creditBalance.toLocaleString()} credits</strong>.{models.find((item) => item.provider === form.provider && item.model === form.model) && <span> Rate: {models.find((item) => item.provider === form.provider && item.model === form.model)?.input_credits_per_million.toLocaleString()} input credits and {models.find((item) => item.provider === form.provider && item.model === form.model)?.output_credits_per_million.toLocaleString()} output credits per million tokens.</span>}</div> : <><div className="space-y-2 md:col-span-2"><Label htmlFor="agent-key">Provider API key {editingId && '(leave blank to keep current key)'}</Label><Input id="agent-key" type="password" autoComplete="new-password" value={form.api_key} onChange={(e) => update('api_key', e.target.value)} placeholder={form.provider === 'openai' ? 'sk-…' : form.provider === 'anthropic' ? 'sk-ant-…' : 'Google AI Studio API key'} /></div><div className="space-y-2 md:col-span-2"><Label htmlFor="agent-embeddings-key">Embeddings API key (optional)</Label><Input id="agent-embeddings-key" type="password" autoComplete="new-password" value={form.embeddings_api_key} onChange={(e) => update('embeddings_api_key', e.target.value)} placeholder="Optional OpenAI embeddings key for semantic knowledge search" /></div></>}

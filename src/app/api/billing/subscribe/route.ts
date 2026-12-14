@@ -10,7 +10,8 @@
 // in place (Razorpay prorates). The webhook records the change.
 // ============================================================
 
-import { NextResponse } from 'next/server';
+import { isAllowedAppOrigin } from '@/lib/backend/origin';
+import { NextRequest, NextResponse } from 'next/server';
 
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { loadBillingState } from '@/lib/billing/server';
@@ -22,6 +23,7 @@ import {
 } from '@/lib/billing/plans';
 import {
   RazorpayError,
+  isRazorpayConfigured,
   changeSubscriptionPlan,
   createSubscription,
 } from '@/lib/billing/razorpay';
@@ -31,8 +33,9 @@ function isCycle(value: unknown): value is BillingCycle {
   return value === 'monthly' || value === 'yearly';
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
+    if (!isAllowedAppOrigin(request)) return NextResponse.json({error:'Origin not allowed'}, {status:403})
     const ctx = await requireRole('admin');
 
     const limit = await checkRateLimit(`admin:billingSubscribe:${ctx.userId}`, RATE_LIMITS.adminAction);
@@ -69,6 +72,8 @@ export async function POST(request: Request) {
     }
 
     const { subscription } = await loadBillingState(ctx.supabase, ctx.accountId);
+    if (subscription.suspended_at) return NextResponse.json({error:'This workspace is suspended.'},{status:403})
+    if (!isRazorpayConfigured()) return NextResponse.json({error:'Subscription checkout is not configured.'},{status:503})
     const hasRunningPaidPlan =
       subscription.razorpay_subscription_id !== null &&
       (subscription.status === 'active' || subscription.status === 'past_due');

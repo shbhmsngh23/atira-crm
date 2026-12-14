@@ -140,7 +140,12 @@ export function Step2SelectAudience({
     fetchFields();
   }, [audience.type]);
 
+  const countSequence = useRef(0);
+  const [countError, setCountError] = useState(false);
   const fetchEstimatedCount = useCallback(async () => {
+    const request = ++countSequence.current;
+    const commit = (n: number | null) => { if (request === countSequence.current) setEstimatedCount(n); };
+    setCountError(false);
     setLoadingCount(true);
     try {
       const supabase = createClient();
@@ -155,10 +160,11 @@ export function Step2SelectAudience({
         audience.tagIds &&
         audience.tagIds.length > 0
       ) {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('contact_tags')
           .select('contact_id')
           .in('tag_id', audience.tagIds);
+        if (error) throw error;
         baseIds = new Set((data ?? []).map((r) => r.contact_id));
       } else if (
         audience.type === 'custom_field' &&
@@ -173,28 +179,30 @@ export function Step2SelectAudience({
         if (operator === 'is') q = q.eq('value', value);
         else if (operator === 'is_not') q = q.neq('value', value);
         else q = q.ilike('value', `%${value}%`);
-        const { data } = await q;
+        const { data, error } = await q;
+        if (error) throw error;
         baseIds = new Set((data ?? []).map((r) => r.contact_id));
       } else if (
         audience.type === 'csv' &&
         audience.csvContacts &&
         audience.csvContacts.length > 0
       ) {
-        setEstimatedCount(audience.csvContacts.length);
+        commit(audience.csvContacts.length);
         return;
       } else {
         // Partially-configured audience — wait for the user to finish.
-        setEstimatedCount(null);
+        commit(null);
         return;
       }
 
       // Apply exclude tags
       let excludeSet: Set<string> | null = null;
       if (audience.excludeTagIds && audience.excludeTagIds.length > 0) {
-        const { data: excludeRows } = await supabase
+        const { data: excludeRows, error } = await supabase
           .from('contact_tags')
           .select('contact_id')
           .in('tag_id', audience.excludeTagIds);
+        if (error) throw error;
         excludeSet = new Set((excludeRows ?? []).map((r) => r.contact_id));
       }
 
@@ -202,17 +210,20 @@ export function Step2SelectAudience({
         const effective = [...baseIds].filter(
           (id) => !excludeSet?.has(id),
         );
-        setEstimatedCount(effective.length);
+        commit(effective.length);
       } else {
         // "All" — fetch the total, then subtract exclude set if any.
-        const { count } = await supabase
+        const { count, error } = await supabase
           .from('contacts')
           .select('*', { count: 'exact', head: true });
-        const total = count ?? 0;
-        setEstimatedCount(excludeSet ? Math.max(0, total - excludeSet.size) : total);
+        if (error || count === null) throw new Error('Count unavailable');
+        const total = count;
+        commit(excludeSet ? Math.max(0, total - excludeSet.size) : total);
       }
+    } catch {
+      if (request === countSequence.current) { commit(null); setCountError(true); }
     } finally {
-      setLoadingCount(false);
+      if (request === countSequence.current) setLoadingCount(false);
     }
   }, [
     audience.type,
@@ -524,6 +535,8 @@ export function Step2SelectAudience({
             <Loader2 className="h-4 w-4 animate-spin text-primary" />
             <span className="text-xs text-muted-foreground">{t('selectAudience.calculating')}</span>
           </div>
+        ) : countError ? (
+          <Button variant="outline" onClick={()=>void fetchEstimatedCount()}>Audience unavailable. Retry</Button>
         ) : estimatedCount !== null ? (
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-primary" />
@@ -550,7 +563,7 @@ export function Step2SelectAudience({
         </Button>
         <Button
           onClick={onNext}
-          disabled={!isValid}
+          disabled={!isValid || loadingCount || !estimatedCount || countError}
           className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {t('next')}

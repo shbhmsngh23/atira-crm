@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { verifyWebhookSignature } from './razorpay';
+import { matchesCreditPayment, verifyWebhookSignature } from './razorpay';
 
 const SECRET = 'whsec_test';
 const BODY = '{"event":"subscription.activated"}';
@@ -22,5 +22,17 @@ describe('verifyWebhookSignature', () => {
 
   it('rejects everything when no secret is configured', () => {
     expect(verifyWebhookSignature(BODY, GOOD, '')).toBe(false);
+  });
+});
+
+describe('AI wallet settlement', () => {
+  const paid = { amount: 19900, amount_paid: 19900, currency: 'INR' };
+  it('matches the complete INR payment', () => {
+    expect(matchesCreditPayment(paid, 19900)).toBe(true);
+  });
+  it('rejects partial, inconsistent, missing or foreign payments', () => {
+    for (const changes of [{amount_paid: 100}, {amount: 20000}, {amount_paid: undefined}, {currency:'USD'}]) {
+      expect(matchesCreditPayment({...paid,...changes}, 19900)).toBe(false);
+    }
   });
 });
