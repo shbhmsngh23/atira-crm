@@ -42,13 +42,14 @@ export async function listAssignedInstagramAccounts(accessToken: string): Promis
 
 export async function getInstagramPageBinding(pageId: string, userAccessToken: string): Promise<InstagramPageBinding> {
   const url = new URL(`https://${GRAPH_HOST}/${GRAPH_VERSION}/${encodeURIComponent(pageId)}`);
-  url.searchParams.set("fields", "id,instagram_business_account{id,username}");
+  url.searchParams.set("fields", "id,instagram_business_account{id,username},connected_instagram_account{id,username}");
   const page = await graphRequest(url, userAccessToken) as {
     id?: string;
     instagram_business_account?: InstagramIdentity;
+    connected_instagram_account?: InstagramIdentity;
   };
   if (page.id !== pageId) throw new Error("Meta returned a different Facebook Page than the one connected.");
-  return { pageId, instagramAccount: page.instagram_business_account };
+  return { pageId, instagramAccount: page.instagram_business_account ?? page.connected_instagram_account };
 }
 
 /**

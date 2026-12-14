@@ -16,8 +16,19 @@ describe("Instagram Page messaging setup", () => {
     expect(binding.instagramAccount).toEqual({ id: "ig-456", username: "example" });
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(String(url)).toContain("/page-123?");
-    expect(url.searchParams.get("fields")).toBe("id,instagram_business_account{id,username}");
+    expect(url.searchParams.get("fields")).toBe("id,instagram_business_account{id,username},connected_instagram_account{id,username}");
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer user-token");
+  });
+
+  it("supports the Page connected_instagram_account field", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "page-123",
+      connected_instagram_account: { id: "ig-456", username: "example" },
+    }), { status: 200, headers: { "Content-Type": "application/json" } })));
+
+    const binding = await getInstagramPageBinding("page-123", "user-token");
+
+    expect(binding.instagramAccount).toEqual({ id: "ig-456", username: "example" });
   });
 
   it("subscribes the Page (not the Instagram account ID) to messaging events", async () => {
