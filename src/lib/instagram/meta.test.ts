@@ -29,6 +29,19 @@ describe("Instagram Page messaging setup", () => {
     const binding = await getInstagramPageBinding("page-123", "user-token");
 
     expect(binding.instagramAccount).toEqual({ id: "ig-456", username: "example" });
+    expect(binding.connectedInstagramAccount).toEqual({ id: "ig-456", username: "example" });
+  });
+
+  it("keeps both Page Instagram relationships so health checks can match either ID", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: "page-123",
+      instagram_business_account: { id: "ig-old", username: "legacy" },
+      connected_instagram_account: { id: "ig-current", username: "current" },
+    }), { status: 200, headers: { "Content-Type": "application/json" } })));
+
+    const binding = await getInstagramPageBinding("page-123", "user-token");
+
+    expect(binding.instagramAccounts.map((account) => account.id)).toEqual(["ig-old", "ig-current"]);
   });
 
   it("subscribes the Page (not the Instagram account ID) to messaging events", async () => {

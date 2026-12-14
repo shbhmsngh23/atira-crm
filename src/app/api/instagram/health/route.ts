@@ -34,10 +34,15 @@ export async function GET() {
       connected: true,
       username: identity.username ?? instagram.username,
       facebookPage: page.page_name,
-      pageLinkedToInstagram: binding.instagramAccount
-        ? binding.instagramAccount.id === instagram.instagram_account_id
+      pageLinkedToInstagram: binding.instagramAccounts.length
+        ? binding.instagramAccounts.some((account) => account.id === instagram.instagram_account_id)
         : null,
-      pageLinkCheck: binding.instagramAccount ? "verified" : "not_exposed_by_current_meta_permissions",
+      pageLinkCheck: binding.instagramAccounts.length
+        ? "verified"
+        : "not_exposed_by_current_meta_permissions",
+      linkedInstagramAccountIds: binding.instagramAccounts.map((account) => account.id),
+      instagramBusinessAccountId: binding.instagramBusinessAccount?.id ?? null,
+      connectedInstagramAccountId: binding.connectedInstagramAccount?.id ?? null,
       pageWebhookSubscribedToMessages: fields.includes("messages"),
       pageWebhookFields: fields,
     });

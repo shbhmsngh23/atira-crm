@@ -11,6 +11,9 @@ export interface InstagramIdentity {
 export interface InstagramPageBinding {
   pageId: string;
   instagramAccount?: InstagramIdentity;
+  instagramBusinessAccount?: InstagramIdentity;
+  connectedInstagramAccount?: InstagramIdentity;
+  instagramAccounts: InstagramIdentity[];
 }
 
 async function graphRequest(url: URL, accessToken: string, init?: RequestInit) {
@@ -49,7 +52,17 @@ export async function getInstagramPageBinding(pageId: string, userAccessToken: s
     connected_instagram_account?: InstagramIdentity;
   };
   if (page.id !== pageId) throw new Error("Meta returned a different Facebook Page than the one connected.");
-  return { pageId, instagramAccount: page.instagram_business_account ?? page.connected_instagram_account };
+  const instagramBusinessAccount = page.instagram_business_account;
+  const connectedInstagramAccount = page.connected_instagram_account;
+  const instagramAccounts = [instagramBusinessAccount, connectedInstagramAccount]
+    .filter((account): account is InstagramIdentity => Boolean(account?.id));
+  return {
+    pageId,
+    instagramAccount: instagramBusinessAccount ?? connectedInstagramAccount,
+    instagramBusinessAccount,
+    connectedInstagramAccount,
+    instagramAccounts,
+  };
 }
 
 /**
