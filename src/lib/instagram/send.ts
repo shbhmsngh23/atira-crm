@@ -9,7 +9,7 @@ export async function sendInstagramText(
   conversationId: string,
   text: string,
   senderId: string,
-  options: { aiGenerated?: boolean } = {},
+  options: { aiGenerated?: boolean; testTarget?: { recipient: string; sender: string } } = {},
 ) {
   const admin = createAdminClient()
   const { data: conversation, error: conversationError } = await admin.from('conversations')
@@ -28,6 +28,7 @@ export async function sendInstagramText(
   const { data: config } = await admin.from('instagram_config').select('instagram_account_id, access_token, status')
     .eq('account_id', accountId).maybeSingle()
   if (!config || config.status !== 'connected') throw new Error('Instagram is not connected')
+  if (options.testTarget && (options.testTarget.recipient !== recipientId || options.testTarget.sender !== config.instagram_account_id)) throw new Error('Test identity changed')
   const token = decrypt(config.access_token)
   const response = await fetch(`https://${graphHost}/${graphVersion}/${config.instagram_account_id}/messages`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

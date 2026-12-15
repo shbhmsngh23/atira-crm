@@ -3,7 +3,7 @@ import { decrypt } from '@/lib/whatsapp/encryption'
 
 const version = process.env.META_GRAPH_API_VERSION || 'v27.0'
 
-export async function sendMessengerText(accountId: string, conversationId: string, text: string, senderId: string, options: { aiGenerated?: boolean } = {}) {
+export async function sendMessengerText(accountId: string, conversationId: string, text: string, senderId: string, options: { aiGenerated?: boolean; testTarget?: { recipient: string; sender: string } } = {}) {
   const admin = createAdminClient()
   const { data: conversation, error } = await admin.from('conversations')
     .select('id, channel, contact_id, contacts!inner(messenger_scoped_user_id)')
@@ -22,6 +22,7 @@ export async function sendMessengerText(accountId: string, conversationId: strin
   if (ageMs >= standardWindow && options.aiGenerated) throw new Error('Automated Messenger replies are only available within 24 hours of the customer’s last message')
   const { data: config } = await admin.from('messenger_config').select('page_id, access_token, status').eq('account_id', accountId).maybeSingle()
   if (!config || config.status !== 'connected') throw new Error('Facebook Messenger is not connected')
+  if (options.testTarget && (options.testTarget.recipient !== recipientId || options.testTarget.sender !== config.page_id)) throw new Error('Test identity changed')
   const response = await fetch(`https://graph.facebook.com/${version}/${config.page_id}/messages`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${decrypt(config.access_token)}` },
     body: JSON.stringify({ recipient: { id: recipientId }, messaging_type: 'RESPONSE', ...(ageMs >= standardWindow ? { tag: 'HUMAN_AGENT' } : {}), message: { text } }),

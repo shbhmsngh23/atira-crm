@@ -34,7 +34,7 @@ interface DispatchArgs {
   inboundMessageId?: string
   /** Channel for routing the generated reply. Defaults to WhatsApp for existing callers. */
   channel?: ReplyChannel
-  testCandidate?: { phone: string; text: string }
+  testCandidate?: { phone: string; text: string; sender?: string }
 }
 
 /**
@@ -73,8 +73,9 @@ export async function dispatchInboundToAiReply(
     const db = supabaseAdmin()
 
     const active = await loadAiAgentForChannel(db, accountId, channel)
-    const test = !active && channel === 'whatsapp' && args.testCandidate
-      ? await sandboxReply(db, accountId, args.testCandidate.phone, args.testCandidate.text) : null
+    const test = !active && args.testCandidate
+      ? await sandboxReply(db, accountId, args.testCandidate.phone, args.testCandidate.text,
+        channel === 'whatsapp' ? undefined : { channel, conversationId, sender: args.testCandidate.sender ?? '' }) : null
     const config = active ?? test?.config
     if (!config || !config.autoReplyEnabled) return
 
@@ -297,10 +298,10 @@ export async function dispatchInboundToAiReply(
         conversationId,
         text,
         configOwnerUserId,
-        { aiGenerated: true },
+        { aiGenerated: true, ...(test ? { testTarget: { recipient: test.phone, sender: test.sender } } : {}) },
       )
     } else if (channel === 'messenger') {
-      await sendMessengerText(accountId, conversationId, text, configOwnerUserId, { aiGenerated: true })
+      await sendMessengerText(accountId, conversationId, text, configOwnerUserId, { aiGenerated: true, ...(test ? { testTarget: { recipient: test.phone, sender: test.sender } } : {}) })
     } else {
       await engineSendText({
         accountId,

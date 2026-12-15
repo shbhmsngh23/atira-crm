@@ -124,6 +124,7 @@ export async function POST(request: Request) {
               contactId,
               configOwnerUserId: userId,
               channel: 'instagram',
+              ...(/^Atira [0-9a-f]{8} /i.test(text.trim()) ? { testCandidate: { phone: senderId, sender: recipientId, text } } : {}),
             })
           })(),
         ])

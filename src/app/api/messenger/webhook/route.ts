@@ -92,7 +92,9 @@ export async function POST(request: Request) {
           if (error instanceof PaymentRequiredError) return
           console.error('[messenger webhook] AI entitlement lookup failed:', error)
         }
-        await dispatchInboundToAiReply({ accountId, conversationId, contactId, configOwnerUserId: userId, channel: 'messenger' })
+        await dispatchInboundToAiReply({ accountId, conversationId, contactId, configOwnerUserId: userId, channel: 'messenger',
+              ...(/^Atira [0-9a-f]{8} /i.test(text.trim()) ? { testCandidate: { phone: senderId, sender: recipientId, text } } : {}),
+            })
       })
     }
   }

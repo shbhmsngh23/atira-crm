@@ -7,15 +7,16 @@ export const sandboxAction = 'whatsapp_ai_test'
 export const sandboxDigest = (account: string, phone: string, code: string) =>
   createHash('sha256').update([account, phone, code].join('|')).digest('hex')
 
-export async function sandboxReply(db: SupabaseClient, account: string, phone: string, text: string) {
+export async function sandboxReply(db: SupabaseClient, account: string, phone: string, text: string, social?: { channel: 'instagram' | 'messenger'; conversationId: string; sender: string }) {
   const match = /^Atira ([0-9a-f]{8}) What time do you open[?]$/i.exec(text.trim())
-  if (!match || !/^[1-9]\d{6,14}$/.test(phone)) return null
+  if (!match || !(social ? /^[1-9]\d{6,29}$/ : /^[1-9]\d{6,14}$/).test(phone)) return null
   const { data } = await db.from('admin_audit_log').select('details')
-    .eq('account_id', account).eq('action', sandboxAction)
+    .eq('account_id', account).eq('action', social ? social.channel + '_ai_test' : sandboxAction)
     .gt('created_at', new Date(Date.now() - 15 * 60000).toISOString())
     .order('created_at', { ascending: false }).limit(1).maybeSingle()
   const grant = data?.details
   if (!grant?.sender || grant.digest !== sandboxDigest(account, phone, match[1].toLowerCase())) return null
+  if (social && (grant.sender !== social.sender || grant.conversationId !== social.conversationId)) return null
   const { data: model } = await db.from('ai_platform_models')
     .select('api_key, input_credits_per_million, output_credits_per_million')
     .eq('is_enabled', true).eq('provider', grant.provider).eq('model', grant.model).maybeSingle()
