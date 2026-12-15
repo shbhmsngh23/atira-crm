@@ -36,24 +36,30 @@ export function AdminAiSettings() {
   const [pack, setPack] = useState({ name: '', amount_inr: '', credits: '', sort_order: '0' })
   const [editPackageId, setEditPackageId] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (initial = false) => {
     setLoading(true)
     try {
       const [modelData, packageData] = await Promise.all([
         getJson<{ models: ModelRow[] }>('/api/admin/ai-models'),
         getJson<{ packages: PackageRow[] }>('/api/admin/ai-credit-packages'),
       ])
-      setModels(modelData.models.map((item) => ({
+      const rows = modelData.models.map((item) => ({
         ...item,
         input_credits_per_million: Number(item.input_credits_per_million),
         output_credits_per_million: Number(item.output_credits_per_million),
-      })))
+      }))
+      setModels(rows)
+      if (initial && rows.length) {
+        const first = rows.find(row => row.model === routerPrefix + 'openai/gpt-oss-120b') ?? rows[0]
+        setModel({ provider: first.provider, model: first.model, api_key: '', is_enabled: first.is_enabled,
+          input_credits_per_million: first.input_credits_per_million, output_credits_per_million: first.output_credits_per_million })
+      }
       setPackages(packageData.packages.map((item) => ({ ...item, credits: Number(item.credits) })))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not load AI administration')
     } finally { setLoading(false) }
   }, [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(true) }, [load])
 
   const saveModel = async () => {
     setNotice(null)
@@ -63,7 +69,9 @@ export function AdminAiSettings() {
       if (!saved.verified) throw new Error('Save could not be verified. Refresh and check the model list.')
       setNotice({ ok: true, text: model.model.replace(routerPrefix, '') + ' saved and verified. Customer access is ' + (model.is_enabled ? 'on.' : 'off.') })
       setModel((current) => ({ ...current, api_key: '' }))
-      await load()
+      const row = { provider: model.provider, model: model.model.trim(), has_key: true, is_enabled: model.is_enabled,
+        input_credits_per_million: model.input_credits_per_million, output_credits_per_million: model.output_credits_per_million }
+      setModels(current => [row, ...current.filter(item => item.provider !== row.provider || item.model !== row.model)])
     } catch (error) { setNotice({ ok: false, text: error instanceof Error ? error.message : 'Could not save model' }) }
     finally { setSavingModel(false) }
   }
@@ -97,6 +105,7 @@ export function AdminAiSettings() {
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not update package') }
   }
 
+  const selected = models.find(row => row.provider === model.provider && row.model === model.model.trim())
   return <section className="mt-8 space-y-4">
     <div><h2 className="text-xl font-semibold">AI provider and credit billing</h2><p className="mt-1 text-sm text-muted-foreground">Set platform provider keys and customer-facing credit rates. Keys are encrypted at rest. Validate your cost and margin before enabling a model.</p></div>
     {loading ? <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading AI settings…</div> : <div className="grid gap-4 xl:grid-cols-2">
@@ -105,8 +114,14 @@ export function AdminAiSettings() {
         <CardContent className="space-y-4">
           <fieldset disabled={savingModel} className="space-y-4" onChange={() => setNotice(null)}>
           <div className="grid gap-3 sm:grid-cols-2">
-            <AiModelPicker id="platform" value={model} change={selection => setModel({ ...model, ...selection, is_enabled: false })} />
-            <div className="space-y-2 sm:col-span-2"><Label>{viaRouter(model.model) ? 'OpenRouter' : 'Provider'} API key (leave blank to keep saved key)</Label><Input type="password" autoComplete="new-password" value={model.api_key} onChange={(e) => setModel({ ...model, api_key: e.target.value })} /></div>
+            <AiModelPicker id="platform" value={model} change={selection => {
+              const existing = models.find(row => row.provider === selection.provider && row.model === selection.model)
+              if (existing) setModelForEdit(existing)
+              else setModel({ ...model, ...selection, is_enabled: false })
+            }} />
+            <div className="space-y-2 sm:col-span-2"><Label htmlFor="platform-key">{viaRouter(model.model) ? 'OpenRouter' : 'Provider'} API key</Label>
+              {selected?.has_key && <p className="text-sm text-emerald-700 dark:text-emerald-400">Key saved securely. Leave blank to keep it.</p>}
+              <Input id="platform-key" placeholder={selected?.has_key ? 'Enter a replacement key only' : 'Enter API key'} type="password"  autoComplete="new-password" value={model.api_key} onChange={(e) => setModel({ ...model, api_key: e.target.value })} /></div>
             <div className="space-y-2"><Label>Input credits / million tokens</Label><Input type="number" min={1} value={model.input_credits_per_million} onChange={(e) => setModel({ ...model, input_credits_per_million: Number(e.target.value) })} /></div>
             <div className="space-y-2"><Label>Output credits / million tokens</Label><Input type="number" min={1} value={model.output_credits_per_million} onChange={(e) => setModel({ ...model, output_credits_per_million: Number(e.target.value) })} /></div>
           </div>
@@ -115,7 +130,7 @@ export function AdminAiSettings() {
           <Button type="button" onClick={() => void saveModel()} disabled={savingModel || !model.model.trim()}>{savingModel ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Save className="mr-2 size-4" />}{savingModel ? 'Checking model…' : 'Save model'}</Button>
           {notice && <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'text-sm text-foreground' : 'text-sm text-destructive'}>{notice.text}</p>}
           {!models.length && <p className="text-sm text-muted-foreground">No saved models yet. Choose a model, enter the key and click Save model to validate it.</p>}
-          <div className="divide-y divide-border border-t border-border">{models.map((item) => <button key={`${item.provider}:${item.model}`} type="button" disabled={savingModel} onClick={() => { setNotice(null); setModelForEdit(item) }} className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40"><span>{item.provider} · {item.model}<span className="ml-2 text-xs text-muted-foreground">{item.has_key ? 'Key saved' : 'Missing key'}</span></span><span className="text-xs text-muted-foreground">{item.is_enabled ? 'Enabled' : 'Disabled'}</span></button>)}</div>
+          <div className="divide-y divide-border border-t border-border">{models.map((item) => <button key={`${item.provider}:${item.model}`} type="button" disabled={savingModel} onClick={() => { setNotice(null); setModelForEdit(item) }} className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40"><span>{viaRouter(item.model) ? 'OpenRouter' : item.provider} · {item.model.replace(routerPrefix, '')}<span className="ml-2 text-xs text-muted-foreground">{item.has_key ? 'Key saved' : 'Missing key'}</span></span><span className="text-xs text-muted-foreground">{item.is_enabled ? 'Enabled' : 'Disabled'}</span></button>)}</div>
         </CardContent>
       </Card>
       <Card>

@@ -61,6 +61,7 @@ const flows = [],
         url: base,
       }))
     );
+    let platformModels = [];
     await ctx.route('**/*', async (r) => {
       const req = r.request(),
         url = new URL(req.url()),
@@ -70,6 +71,17 @@ const flows = [],
       const send = (json) => r.fulfill({ json });
       const method = req.method();
       const data = req.postData() ? JSON.parse(req.postData()) : {};
+      if (path === '/api/admin/me') return send({ isPlatformAdmin: true });
+      if (path === '/api/admin/accounts') return send({ accounts: [], total: 0, plans: [], pageSize: 25 });
+      if (path === '/api/admin/subscription-plans') return send({ plans: [], mode: 'disabled' });
+      if (path === '/api/admin/ai-credit-packages') return send({ packages: [] });
+      if (path === '/api/admin/ai-models') {
+        if (method === 'GET') return send({ models: platformModels });
+        const { api_key, ...settings } = data;
+        if (api_key !== 'sk-or-test') return r.fulfill({ status: 400, json: { error: 'Key rejected' } });
+        platformModels = [{ ...settings, has_key: true }];
+        return send({ verified: true });
+      }
       if (path === '/api/auth/session')
         return send({ user, session: { user } });
       if (path === '/api/billing')
@@ -223,6 +235,25 @@ const flows = [],
         await show();
       }
     };
+    await exercise('admin key save and reload', async () => {
+      await go('/admin');
+      const key = p.locator('#platform-key');
+      await key.fill('invalid');
+      await click('Save model');
+      await p.getByText('Key rejected', { exact: true }).waitFor();
+      assert.equal(await key.inputValue(), 'invalid');
+      await key.fill('sk-or-test');
+      await p.getByRole('switch').first().click();
+      const original = await key.elementHandle();
+      await click('Save model');
+      await p.getByText(/saved and verified/).waitFor();
+      assert.ok(await original.evaluate(el => el.isConnected));
+      assert.equal(await key.inputValue(), '');
+      await go('/admin');
+      await p.getByText(/Key saved securely/).waitFor();
+      assert.equal(await key.inputValue(), '');
+      assert.equal(await p.getByRole('switch').first().getAttribute('aria-checked'), 'true');
+    });
     await exercise('broadcast audience', async () => {
       await go('/broadcasts/new');
       await p.getByText('test_hello', { exact: true }).click();
