@@ -1,3 +1,4 @@
+import { workspaceUsage } from '@/lib/admin/workspace-usage';
 // ============================================================
 // /api/admin/accounts/[id]                 Platform admins only.
 //
@@ -42,7 +43,8 @@ export async function GET(
     const detail = await loadAccountDetail(id);
     if (!detail)
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    return NextResponse.json(detail);
+    const usage = await workspaceUsage(id).catch(() => null);
+    return NextResponse.json({ ...detail, usage }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     return toErrorResponse(err);
   }

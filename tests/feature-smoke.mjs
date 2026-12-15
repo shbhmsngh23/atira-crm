@@ -75,6 +75,10 @@ const flows = [],
       if (path === '/api/admin/accounts') return send({ accounts: [], total: 0, plans: [], pageSize: 25 });
       if (path === '/api/admin/subscription-plans') return send({ plans: [], mode: 'disabled' });
       if (path === '/api/admin/ai-credit-packages') return send({ packages: [] });
+      if (path === '/api/admin/ai-models/test') {
+        assert.deepEqual(Object.keys(data).sort(), ['model', 'provider']);
+        return send({ reply: 'We open at 10 AM.', tokens: 42, handoff: false });
+      }
       if (path === '/api/admin/ai-models') {
         if (method === 'GET') return send({ models: platformModels });
         const { api_key, ...settings } = data;
@@ -251,6 +255,8 @@ const flows = [],
       assert.equal(await key.inputValue(), '');
       await go('/admin');
       await p.getByText(/Key saved securely/).waitFor();
+      await click('Test saved model');
+      await p.getByText(/We open at 10 AM/).waitFor();
       assert.equal(await key.inputValue(), '');
       assert.equal(await p.getByRole('switch').first().getAttribute('aria-checked'), 'true');
     });

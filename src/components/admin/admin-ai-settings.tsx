@@ -76,6 +76,22 @@ export function AdminAiSettings() {
     finally { setSavingModel(false) }
   }
 
+  const [testing, setTesting] = useState(false)
+  async function testModel() {
+    setNotice(null)
+    setTesting(true)
+    try {
+      const result = await getJson<{ reply: string; handoff: boolean; tokens: number | null }>('/api/admin/ai-models/test', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: model.provider, model: model.model.trim() }),
+      })
+      if (!result.handoff && !result.reply) throw new Error('No reply received.')
+      setNotice({ ok: true, text: (result.handoff ? 'The model requested human help.' : 'Demo reply · ' + result.reply)
+        + (result.tokens == null ? '' : ' · ' + result.tokens + ' tokens') })
+    } catch (error) { setNotice({ ok: false, text: error instanceof Error ? error.message : 'Test failed' }) }
+    finally { setTesting(false) }
+  }
+
   const savePackage = async () => {
     setSavingPackage(true)
     try {
@@ -112,7 +128,7 @@ export function AdminAiSettings() {
       <Card>
         <CardHeader><CardTitle className="text-base">Platform models</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <fieldset disabled={savingModel} className="space-y-4" onChange={() => setNotice(null)}>
+          <fieldset disabled={savingModel || testing} className="space-y-4" onChange={() => setNotice(null)}>
           <div className="grid gap-3 sm:grid-cols-2">
             <AiModelPicker id="platform" value={model} change={selection => {
               const existing = models.find(row => row.provider === selection.provider && row.model === selection.model)
@@ -127,10 +143,16 @@ export function AdminAiSettings() {
           </div>
           <div className="flex items-center justify-between rounded-md border border-border p-3"><div><p className="text-sm font-medium">Model available to customers</p><p className="text-xs text-muted-foreground">Customers can select enabled models using Atira AI credits.</p></div><Switch checked={model.is_enabled} onCheckedChange={(value) => setModel({ ...model, is_enabled: value })} /></div>
           </fieldset>
-          <Button type="button" onClick={() => void saveModel()} disabled={savingModel || !model.model.trim()}>{savingModel ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Save className="mr-2 size-4" />}{savingModel ? 'Checking model…' : 'Save model'}</Button>
+          <Button type="button" onClick={() => void saveModel()} disabled={savingModel || testing || !model.model.trim()}>{savingModel ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Save className="mr-2 size-4" />}{savingModel ? 'Checking model…' : 'Save model'}</Button>
+          {selected?.has_key && <div className="space-y-2">
+            <Button variant="outline" type="button" disabled={testing || savingModel || !!model.api_key} onClick={() => void testModel()}>
+              {testing ? 'Testing…' : 'Test saved model'}
+            </Button>
+            <p className="text-xs text-muted-foreground">Asks when a demo store opens. Expected answer is 10 AM. Uses the saved provider key and may incur a provider charge. No customer message or wallet debit.</p>
+          </div>}
           {notice && <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'text-sm text-foreground' : 'text-sm text-destructive'}>{notice.text}</p>}
           {!models.length && <p className="text-sm text-muted-foreground">No saved models yet. Choose a model, enter the key and click Save model to validate it.</p>}
-          <div className="divide-y divide-border border-t border-border">{models.map((item) => <button key={`${item.provider}:${item.model}`} type="button" disabled={savingModel} onClick={() => { setNotice(null); setModelForEdit(item) }} className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40"><span>{viaRouter(item.model) ? 'OpenRouter' : item.provider} · {item.model.replace(routerPrefix, '')}<span className="ml-2 text-xs text-muted-foreground">{item.has_key ? 'Key saved' : 'Missing key'}</span></span><span className="text-xs text-muted-foreground">{item.is_enabled ? 'Enabled' : 'Disabled'}</span></button>)}</div>
+          <div className="divide-y divide-border border-t border-border">{models.map((item) => <button key={`${item.provider}:${item.model}`} type="button" disabled={savingModel || testing} onClick={() => { setNotice(null); setModelForEdit(item) }} className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40"><span>{viaRouter(item.model) ? 'OpenRouter' : item.provider} · {item.model.replace(routerPrefix, '')}<span className="ml-2 text-xs text-muted-foreground">{item.has_key ? 'Key saved' : 'Missing key'}</span></span><span className="text-xs text-muted-foreground">{item.is_enabled ? 'Enabled' : 'Disabled'}</span></button>)}</div>
         </CardContent>
       </Card>
       <Card>

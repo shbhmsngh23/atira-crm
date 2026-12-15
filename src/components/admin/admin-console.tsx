@@ -413,7 +413,12 @@ function Stat({
   );
 }
 
+function quantity(value: number | null | undefined) {
+  return value == null ? 'Unavailable' : value.toLocaleString('en-IN');
+}
+
 interface AccountDetail {
+  usage: Awaited<ReturnType<typeof import('@/lib/admin/workspace-usage').workspaceUsage>> | null;
   account: { id: string; name: string; created_at: string };
   subscription: {
     plan_id: string;
@@ -567,6 +572,24 @@ function AccountPanel({
               ) : null}
             </section>
 
+            <section>
+              <h3 className="text-foreground font-semibold">
+                Usage · last 30 days
+              </h3>
+              {detail.usage ? <>
+                <p className="mt-2">AI wallet now · {quantity(detail.usage.available)} available · {quantity(detail.usage.reserved)} reserved</p>
+                <p>Credits purchased · {quantity(detail.usage.credits?.purchased)} · spent · {quantity(detail.usage.credits?.spent)}</p>
+                <p>Logged AI calls · Atira {quantity(detail.usage.platform)} · own key {quantity(detail.usage.byok)}</p>
+                <table className="my-3 w-full text-right text-sm">
+                  <thead><tr><th className="text-left">Channel</th><th>Inbound</th><th>Sent</th></tr></thead>
+                  <tbody>{detail.usage.channels.map(row => <tr key={row.channel} className="border-t">
+                    <th className="py-2 text-left font-medium">{row.channel === 'whatsapp' ? 'WhatsApp' : row.channel === 'instagram' ? 'Instagram' : 'Messenger'}</th>
+                    <td>{quantity(row.inbound)}</td><td>{quantity(row.outbound)}</td>
+                  </tr>)}</tbody>
+                </table>
+                <p className="text-xs text-muted-foreground">Stored messages through {fmtDateTime(detail.usage.until)}. Sent includes accepted, delivered and read messages. Meta bills separately. Charges are unavailable here.</p>
+              </> : <p>Usage unavailable</p>}
+            </section>
             <section>
               <h3 className="text-foreground font-semibold">
                 Members ({detail.members.length})
