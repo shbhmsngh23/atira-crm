@@ -987,6 +987,8 @@ async function processMessage(
       // Lets the bot show "typing…" (and mark the message read) while
       // the reply is generated.
       inboundMessageId: message.id,
+      ...(identity.phone && /^Atira [0-9a-f]{8} /i.test(inboundText.trim())
+        ? { testCandidate: { phone: identity.phone, text: inboundText } } : {}),
     })
   }
 

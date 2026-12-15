@@ -76,6 +76,20 @@ export function AdminAiSettings() {
     finally { setSavingModel(false) }
   }
 
+  const [phone, setPhone] = useState('')
+  async function sandbox() {
+    setTesting(true)
+    setNotice(null)
+    try {
+      const data = await getJson<{ balance: number; message: string }>('/api/admin/ai-models/sandbox', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, provider: model.provider, model: model.model.trim() }),
+      })
+      setNotice({ ok: true, text: 'Balance ' + data.balance + ' credits. Within 15 minutes send this exact WhatsApp message from your tester phone · ' + data.message })
+    } catch (error) { setNotice({ ok: false, text: error instanceof Error ? error.message : 'Test setup failed' }) }
+    finally { setTesting(false) }
+  }
+
   const [testing, setTesting] = useState(false)
   async function testModel() {
     setNotice(null)
@@ -150,6 +164,12 @@ export function AdminAiSettings() {
             </Button>
             <p className="text-xs text-muted-foreground">Asks when a demo store opens. Expected answer is 10 AM. Uses the saved provider key and may incur a provider charge. No customer message or wallet debit.</p>
           </div>}
+          {selected?.is_enabled && <details>
+            <summary className="cursor-pointer text-sm font-medium">WhatsApp sandbox test</summary>
+            <p className="my-2 text-xs">For the workspace owner with a Meta test sender. Adds 100 test credits once per workspace. Allows one AI reply in a fresh test conversation with a matching code for 15 minutes. Keep other agents off.</p>
+            <Input type="tel" autoComplete="off" aria-label="Tester phone" placeholder="Verified tester with country code" value={phone} onChange={e => setPhone(e.target.value)} />
+            <Button type="button" className="mt-2" disabled={!phone || testing || savingModel} onClick={() => void sandbox()}>Start restricted test</Button>
+          </details>}
           {notice && <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'text-sm text-foreground' : 'text-sm text-destructive'}>{notice.text}</p>}
           {!models.length && <p className="text-sm text-muted-foreground">No saved models yet. Choose a model, enter the key and click Save model to validate it.</p>}
           <div className="divide-y divide-border border-t border-border">{models.map((item) => <button key={`${item.provider}:${item.model}`} type="button" disabled={savingModel || testing} onClick={() => { setNotice(null); setModelForEdit(item) }} className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40"><span>{viaRouter(item.model) ? 'OpenRouter' : item.provider} · {item.model.replace(routerPrefix, '')}<span className="ml-2 text-xs text-muted-foreground">{item.has_key ? 'Key saved' : 'Missing key'}</span></span><span className="text-xs text-muted-foreground">{item.is_enabled ? 'Enabled' : 'Disabled'}</span></button>)}</div>

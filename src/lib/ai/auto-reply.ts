@@ -1,3 +1,4 @@
+import { sandboxReply } from './sandbox'
 import { supabaseAdmin } from './admin-client'
 import { loadAiAgentForChannel } from './config'
 import { buildConversationContext } from './context'
@@ -33,6 +34,7 @@ interface DispatchArgs {
   inboundMessageId?: string
   /** Channel for routing the generated reply. Defaults to WhatsApp for existing callers. */
   channel?: ReplyChannel
+  testCandidate?: { phone: string; text: string }
 }
 
 /**
@@ -70,7 +72,10 @@ export async function dispatchInboundToAiReply(
   try {
     const db = supabaseAdmin()
 
-    const config = await loadAiAgentForChannel(db, accountId, channel)
+    const active = await loadAiAgentForChannel(db, accountId, channel)
+    const test = !active && channel === 'whatsapp' && args.testCandidate
+      ? await sandboxReply(db, accountId, args.testCandidate.phone, args.testCandidate.text) : null
+    const config = active ?? test?.config
     if (!config || !config.autoReplyEnabled) return
 
     // Deterministic, user-configured responders win over the LLM — the
@@ -104,7 +109,8 @@ export async function dispatchInboundToAiReply(
     // below (this read can race a concurrent inbound).
     if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
 
-    const messages = await buildConversationContext(db, conversationId)
+    const messages = test ? [{ role: 'user' as const, content: 'What time do you open?' }]
+      : await buildConversationContext(db, conversationId)
     if (messages.length === 0) return
 
     // Account-wide throttle on the shared BYO key. The per-conversation
@@ -303,6 +309,7 @@ export async function dispatchInboundToAiReply(
         contactId,
         text,
         aiGenerated: true,
+        ...(test ? { testTarget: { phone: test.phone, sender: test.sender } } : {}),
       })
     }
   } catch (err) {

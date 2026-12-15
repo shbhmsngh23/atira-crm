@@ -57,6 +57,7 @@ export async function loadAccountMetaCredentials(
 }
 
 interface SendTextEngineArgs {
+  testTarget?: { phone: string; sender: string }
   /** Account-level tenancy key. Drives contact + whatsapp_config
    *  lookups so a flow authored by user A still sends through the
    *  WhatsApp number user B saved on the same account. */
@@ -130,7 +131,9 @@ export async function engineSendText(
     return r.messageId
   }
 
-  const variants = sendTarget.isPhone ? phoneVariants(sanitized) : [sanitized]
+  if (args.testTarget && (!sendTarget.isPhone || sanitized !== args.testTarget.phone ||
+      phoneNumberId !== args.testTarget.sender)) throw new Error('Sandbox sender or recipient changed')
+  const variants = sendTarget.isPhone && !args.testTarget ? phoneVariants(sanitized) : [sanitized]
   let workingPhone = sanitized
   let waMessageId = ''
   let lastError: unknown = null
