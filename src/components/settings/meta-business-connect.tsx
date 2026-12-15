@@ -49,6 +49,7 @@ export function MetaBusinessConnect({ onConnected }: { onConnected?: () => void 
   const [settings, setSettings] = useState<Settings | null>(null)
   const [choices, setChoices] = useState<Choices | null>(null)
   const [selected, setSelected] = useState({ whatsapp: '', instagram: '', messenger: '' })
+  const [waba, setWaba] = useState('')
   const [busy, setBusy] = useState(false)
   const selection = useRef<MetaSelection>({})
   const signupEventReceived = useRef(false)
@@ -93,9 +94,11 @@ export function MetaBusinessConnect({ onConnected }: { onConnected?: () => void 
       throw new Error('Meta did not share any supported business assets. Go back and select at least one WhatsApp number, Instagram account, or Facebook Page.')
     }
     const suggested = payload.suggested as { whatsapp?: string; instagram?: string; messenger?: string } | undefined
-    const choose = (items: Choice[], suggestion?: string) => items.find((item) => item.id === suggestion)?.id || items[0]?.id || ''
+    const choose = (items: Choice[], suggestion?: string) => items.find((item) => item.id === suggestion)?.id || (items.length === 1 ? items[0].id : '')
+    const phone = next.whatsapp.find(item => item.id === suggested?.whatsapp)
+    setWaba(phone?.wabaId || '')
     setSelected({
-      whatsapp: choose(next.whatsapp, suggested?.whatsapp),
+      whatsapp: phone?.id || '',
       instagram: choose(next.instagram, suggested?.instagram),
       messenger: choose(next.messenger, suggested?.messenger),
     })
@@ -161,12 +164,13 @@ export function MetaBusinessConnect({ onConnected }: { onConnected?: () => void 
 
   if (!canEditSettings) return null
 
+  const accounts = [...new Set(choices?.whatsapp.map(item => item.wabaId).filter((id): id is string => !!id))]
   const picker = (channel: keyof Choices, label: string, Icon: typeof Camera) => choices?.[channel].length ? (
     <label className="grid gap-1.5 text-sm" key={channel}>
       <span className="flex items-center gap-2 font-medium"><Icon className="size-4" />{label}</span>
-      <select className="h-10 rounded-md border bg-background px-3" value={selected[channel]} onChange={(event) => setSelected((value) => ({ ...value, [channel]: event.target.value }))}>
+      <select disabled={busy} className="h-10 rounded-md border bg-background px-3" value={selected[channel]} onChange={(event) => setSelected((value) => ({ ...value, [channel]: event.target.value }))}>
         <option value="">Skip this channel</option>
-        {choices[channel].map((item) => <option key={item.id} value={item.id}>{item.label || item.name || item.id}</option>)}
+        {choices[channel].filter(item => channel !== 'whatsapp' || item.wabaId === waba).map((item) => <option key={item.id} value={item.id}>{item.label || item.name || item.id}</option>)}
       </select>
     </label>
   ) : null
@@ -174,7 +178,7 @@ export function MetaBusinessConnect({ onConnected }: { onConnected?: () => void 
   return <Card className="mb-4">
     <CardHeader>
       <CardTitle className="flex items-center gap-2"><MessageCircle className="size-5" />Connect your Meta business</CardTitle>
-      <CardDescription>Sign in with Facebook to choose your Page, Instagram account and any available WhatsApp number. If your number is missing, use WhatsApp Embedded Signup.</CardDescription>
+      <CardDescription>Choose your business portfolio in Facebook, then confirm your Page and Instagram account. If Meta shares WhatsApp accounts, choose an account and its phone number here.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
       {!choices ? <>
@@ -184,14 +188,25 @@ export function MetaBusinessConnect({ onConnected }: { onConnected?: () => void 
         </Button>
         {!settings?.enabled && <p role="status" className="text-sm text-amber-600">Meta’s unified Business Login configuration is not set up yet. An administrator must create and add the configuration ID before customers can connect assets.</p>}
       </> : <>
-        <div className="grid gap-3 md:grid-cols-3">
-          {picker('whatsapp', 'WhatsApp number', MessageCircle)}
-          {picker('instagram', 'Instagram account', Camera)}
+        <div className="grid gap-3 md:grid-cols-2">
           {picker('messenger', 'Facebook Page', Send)}
+          {picker('instagram', 'Instagram account', Camera)}
+          {accounts.length > 0 && <label className="grid gap-1.5 text-sm">
+            WhatsApp Business Account
+            <select disabled={busy} className="h-10 rounded-md border bg-background px-3" value={waba}
+              onChange={event => {
+                setWaba(event.target.value)
+                setSelected(value => ({ ...value, whatsapp: '' }))
+              }}>
+              <option value="">Choose an account or skip</option>
+              {accounts.map(id => <option key={id} value={id}>WABA {id}</option>)}
+            </select>
+          </label>}
+          {waba && picker('whatsapp', 'WhatsApp number', MessageCircle)}
         </div>
         <p className="text-xs text-muted-foreground">This workspace currently supports one connected asset per channel. You can skip a channel and connect it later. Only the assets selected here will be connected.</p>
         <div className="flex gap-2">
-          <Button onClick={() => void connectSelected()} disabled={busy || !selected.whatsapp && !selected.instagram && !selected.messenger}>
+          <Button onClick={() => void connectSelected()} disabled={busy || (!!waba && !selected.whatsapp) || !selected.whatsapp && !selected.instagram && !selected.messenger}>
             {busy && <Loader2 className="mr-2 size-4 animate-spin" />}Connect selected assets
           </Button>
           <Button variant="outline" disabled={busy} onClick={cancelSelection}>Cancel</Button>

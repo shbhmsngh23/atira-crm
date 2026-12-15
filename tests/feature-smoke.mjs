@@ -62,6 +62,7 @@ const flows = [],
       }))
     );
     let platformModels = [];
+    let selectedAssets;
     await ctx.route('**/*', async (r) => {
       const req = r.request(),
         url = new URL(req.url()),
@@ -202,11 +203,19 @@ const flows = [],
           ],
           payments_enabled: true,
         });
-      if (
-        path === '/api/meta/business-connect' ||
-        path === '/api/whatsapp/embedded-signup'
-      )
-        return send({ enabled: true });
+      if (path === '/api/meta/business-connect') {
+        if (method === 'POST') return send({ choices: {
+          messenger: [{id:'11',name:'Demo Page'}], instagram:[{id:'12',name:'Demo IG'}],
+          whatsapp:[{wabaId:'21',id:'31',label:'Phone A'},{wabaId:'22',id:'32',label:'Phone B'}]
+        }});
+        if (method === 'PUT') {
+          selectedAssets = data;
+          return send({results:{messenger:{success:true},instagram:{success:true},whatsapp:{success:true}}});
+        }
+        return send({enabled:true,appId:'123',configId:'456',graphVersion:'v23.0'});
+      }
+      if (path === '/api/whatsapp/config') return send({connected:!!selectedAssets,phone_info:{display_phone_number:'Phone B'}});
+      if (path === '/api/whatsapp/embedded-signup') return send({enabled:true});
       return send({});
     });
     const p = await ctx.newPage();
@@ -346,8 +355,26 @@ const flows = [],
       await go('/onboarding');
       await click('Continue with trial');
       await p.getByText('Connect your business', { exact: true }).waitFor();
+      await click('Set up WhatsApp only');
+      await p.getByRole('heading',{name:'WhatsApp Business Account and phone number'}).waitFor();
+      await click('Back to Page and Instagram');
       await click('Back to plans');
-      await button('Continue with trial').waitFor();
+      await click('Continue with trial');
+      await p.evaluate(() => { window.FB = {login: callback => callback({authResponse:{code:'fake'}})}; });
+      await click('Continue with Facebook');
+      const account = p.getByLabel('WhatsApp Business Account');
+      await account.selectOption('21');
+      const phone = p.getByLabel('WhatsApp number');
+      await phone.selectOption('31');
+      await account.selectOption('22');
+      assert.equal(await phone.inputValue(), '');
+      assert.equal(await phone.locator('option[value="31"]').count(), 0);
+      await phone.selectOption('32');
+      await click('Connect selected assets');
+      await p.getByText('WhatsApp connected Phone B').waitFor();
+      assert.deepEqual(selectedAssets,{messenger:'11',instagram:'12',whatsapp:'32',whatsapp_waba_id:'22'});
+      await click('Continue to inbox');
+      await p.getByText('Your workspace inbox').waitFor();
     });
     await exercise('billing sections', async () => {
       await go('/settings?tab=billing');
