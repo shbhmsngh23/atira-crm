@@ -16,6 +16,7 @@ import type { SupabaseClient } from '@/lib/backend/db-types'
 
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import {
+  getSubscribedApps,
   listWabaPhoneNumbers,
   registerPhoneNumber,
   subscribeWabaToApp,
@@ -28,6 +29,7 @@ import {
   type MetaErrorContext,
 } from '@/lib/whatsapp/meta-error-explain'
 import {
+  appSubscriptionState,
   describeWabaPhoneMismatch,
   isNumericMetaId,
   phoneNumberBelongsToWaba,
@@ -290,24 +292,16 @@ export async function saveWhatsAppConnection(
     }
   }
 
-  // Step 2: subscribe the WABA to this app. Idempotent on Meta's
-  // side, so we call on every save and persist the timestamp.
-  // Skipped only when there's no waba_id (legacy rows from before
-  // we required it).
-  //
-  // A failure here used to be swallowed with a console.warn, which
-  // left the user with a green "connected" banner and a webhook that
-  // never fired. Without this subscription Meta delivers nothing, so
-  // treat it as a failed connect and say why (issue #505). Nothing
-  // has been written yet, so the user just fixes the cause and saves
-  // again.
+  // Token rotation only needs a write if Meta cannot confirm this exact app.
   let subscribedAppsAt: string | null = null
   if (waba_id) {
     try {
-      await subscribeWabaToApp({
-        wabaId: waba_id,
-        accessToken: access_token,
-      })
+      const credentials = { wabaId: waba_id, accessToken: access_token }
+      const appId = process.env.META_APP_ID?.trim()
+      const verified = appId && await getSubscribedApps(credentials)
+        .then(apps => appSubscriptionState(apps, appId).appIdMatch === true)
+        .catch(() => false)
+      if (!verified) await subscribeWabaToApp(credentials)
       subscribedAppsAt = new Date().toISOString()
     } catch (err) {
       return metaFailure(err, 'subscribe_waba', metaCtx)

@@ -484,7 +484,7 @@ export function WhatsAppConfig() {
               </Button>
             </div>
             <AlertDescription className="text-muted-foreground mt-2 text-xs leading-relaxed">
-              {testSender ? <span>Only verified test recipients can receive messages. Renew the temporary token before it expires.</span> : isRegistered ? (
+              {testSender ? <span>Only verified test recipients can receive messages. Renew temporary credentials before expiry.</span> : isRegistered ? (
                 <span
                   dangerouslySetInnerHTML={{
                     __html: t('subscribedSince', {
@@ -650,7 +650,7 @@ function TestNumberSetup({ onConnected }: {onConnected: () => void}) {
   return <Card>
     <CardHeader>
       <CardTitle>Meta test number</CardTitle>
-      <CardDescription>For a developer test sender only. The temporary token expires and cannot replace an existing business line.</CardDescription>
+      <CardDescription>For a developer test sender only. Use a system user token or a temporary developer token. This cannot replace a business line.</CardDescription>
     </CardHeader>
     <CardContent>
       <form autoComplete="off" className="grid gap-3" onSubmit={async event => {
@@ -677,9 +677,10 @@ function TestNumberSetup({ onConnected }: {onConnected: () => void}) {
         } catch { setResult('Could not reach Atira. Check the connection before retrying.'); }
         finally { setPending(false); }
       }}>
-        <label>Messaging account ID<input name="waba_id" className="mt-1 block w-full rounded-md border p-2" required pattern="[0-9]{5,30}" /></label>
+        <label>Messaging account ID<input name="waba_id" inputMode="numeric" autoComplete="off" className="mt-1 block w-full rounded-md border p-2" required pattern="[0-9]{5,30}" /></label>
         <label>Phone number ID<input name="phone_number_id" className="mt-1 block w-full rounded-md border p-2" required pattern="[0-9]{5,30}" /></label>
-        <label>Temporary test token<input className="mt-1 block w-full rounded-md border p-2" name="access_token" type="password" spellCheck={false} autoComplete="off" required /></label>
+        <label>Test sender access token<input className="mt-1 block w-full rounded-md border p-2" name="access_token" type="password" spellCheck={false} autoComplete="new-password" required /></label>
+        <label><input type="checkbox" name="require_durable" defaultChecked /> Require no scheduled expiry</label>
         <Button type="submit" disabled={pending}>{pending ? 'Checking test number…' : 'Connect test sender'}</Button>
         {result && <p role="status">{result}</p>}
       </form>

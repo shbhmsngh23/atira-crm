@@ -230,6 +230,9 @@ export async function POST(request: NextRequest) {
     if (!appId || !appSecret || !body.waba_id) return NextResponse.json({error:'WhatsApp Business authorization is required.'},{status:400})
     const grant = await inspectBusinessToken({appId,appSecret,inputToken:body.access_token}).catch(()=>null)
     if (!grant) return NextResponse.json({error:'Meta could not verify this app authorization.'},{status:400})
+    if (body.require_durable === 'on' && (grant.expires_at !== 0 || (grant.data_access_expires_at ?? 0) !== 0)) {
+      return NextResponse.json({error:'Meta did not confirm authorization without scheduled expiry. The current connection was preserved.'},{status:409})
+    }
     return await saveWhatsAppConnection(supabase, userId, accountId, body, {grant,testOnly: body.testOnly === true})
   } catch (error) { return toErrorResponse(error) }
 }
