@@ -192,3 +192,25 @@ describe('generateReply — Anthropic', () => {
     expect(body.messages).toHaveLength(1)
   })
 })
+
+describe('OpenRouter', () => {
+  const model = 'openrouter:openai/gpt-oss-120b'
+  const args = { systemPrompt: 'Help', messages: [{ role: 'user' as const, content: 'Hello' }] }
+  it('routes to OpenRouter, excludes reasoning and meters usage', async () => {
+    vi.mocked(fetch).mockResolvedValue(okResponse({
+      choices: [{ message: { content: 'Hi', reasoning: 'private' } }],
+      usage: { prompt_tokens: 8, completion_tokens: 6 },
+    }))
+    const reply = await generateReply({ ...args, config: config({ model, apiKey: 'sk-or-test' }) })
+    const [url, init] = vi.mocked(fetch).mock.calls[0]
+    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions')
+    expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'openai/gpt-oss-120b', reasoning: { exclude: true } })
+    expect(reply).toMatchObject({ text: 'Hi', usage: { totalTokens: 14 } })
+  })
+  it('rejects keys for other destinations before any request', async () => {
+    for (const cfg of [config({ model }), config({ apiKey: 'sk-or-test' })]) {
+      await expect(generateReply({ ...args, config: cfg })).rejects.toMatchObject({ code: 'invalid_key' })
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})

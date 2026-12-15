@@ -1,3 +1,4 @@
+import { viaRouter, routerPrefix } from '../router'
 import { AiError, type ProviderResult } from '../types'
 import { MAX_OUTPUT_TOKENS } from '../defaults'
 import {
@@ -27,21 +28,28 @@ interface OpenAiResponse {
 export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult> {
   const { apiKey, model, systemPrompt, messages, timeoutMs } = args
 
+  const router = viaRouter(model)
+  const id = router ? model.slice(routerPrefix.length) : model
+  if (router && !/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(id)) {
+    throw new AiError('Enter an OpenRouter model ID such as openai/gpt-oss-120b.', { code: 'provider_error' })
+  }
   let res: Response
   try {
-    res = await fetch(OPENAI_URL, {
+    res = await fetch(router ? 'https://openrouter.ai/api/v1/chat/completions' : OPENAI_URL, {
+      redirect: 'error',
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model,
+        model: id,
         messages: [
           { role: 'system', content: systemPrompt },
           ...mergeConsecutive(messages),
         ],
-        max_completion_tokens: MAX_OUTPUT_TOKENS,
+        ...(router ? { max_tokens: MAX_OUTPUT_TOKENS, reasoning: { exclude: true } }
+            : { max_completion_tokens: MAX_OUTPUT_TOKENS }),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -50,13 +58,13 @@ export async function generateOpenAi(args: ProviderArgs): Promise<ProviderResult
   }
 
   if (!res.ok) {
-    throw await providerHttpError('OpenAI', res)
+    throw await providerHttpError(router ? 'OpenRouter' : 'OpenAI', res)
   }
 
   const data = (await res.json().catch(() => null)) as OpenAiResponse | null
   const text = data?.choices?.[0]?.message?.content
   if (!text || typeof text !== 'string' || !text.trim()) {
-    throw new AiError('OpenAI returned an empty response.', {
+    throw new AiError('The model returned an empty response.', {
       code: 'empty_response',
     })
   }

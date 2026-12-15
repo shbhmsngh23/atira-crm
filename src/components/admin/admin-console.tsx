@@ -35,6 +35,7 @@ import {
   type PlatformStats,
 } from '@/lib/admin/state';
 import type { AdminAccountRow } from '@/lib/admin/accounts';
+import { PlanSetup } from './plan-setup';
 import { AdminAiSettings } from './admin-ai-settings';
 
 const STATE_LABEL: Record<AccountState, string> = {
@@ -181,6 +182,7 @@ function AdminConsoleInner() {
         Every Atira CRM workspace. Actions here are recorded in the audit log.
       </p>
 
+      <PlanSetup />
       <AdminAiSettings />
 
       <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">

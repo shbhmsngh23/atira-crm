@@ -28,6 +28,11 @@ Parameters:
   RuntimeSecretArn:
     Type: String
     Description: Secrets Manager JSON secret ARN. Keys are listed in docs/aws-deployment.md.
+  PlatformAdminEmails:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Comma-separated verified Cognito email addresses with platform administration access.
   MessengerLoginConfigId:
     Type: String
     Default: ''
@@ -402,6 +407,7 @@ Resources:
             - { Name: INSTAGRAM_GRAPH_API_HOST, Value: graph.facebook.com }
             - { Name: META_GRAPH_API_VERSION, Value: v27.0 }
             - { Name: META_APP_ID, Value: '1960351568677458' }
+            - { Name: PLATFORM_ADMIN_EMAILS, Value: !Ref PlatformAdminEmails }
             - { Name: META_MESSENGER_CONFIG_ID, Value: !Ref MessengerLoginConfigId }
             - { Name: META_BUSINESS_CONNECT_CONFIG_ID, Value: !Ref BusinessConnectConfigId }
             - { Name: S3_CHAT_MEDIA_BUCKET, Value: !Ref ChatMediaBucket }

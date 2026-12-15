@@ -94,7 +94,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     } else if (rawKey || provider !== existing.provider || model !== existing.model || existing.key_source !== 'byok') {
       let key = rawKey
       if (!key) {
-        if (!existing.api_key) return bad('Enter an API key when switching to your own provider key')
+        if (!existing.api_key || provider !== existing.provider) return bad('Enter an API key when switching to your own provider key')
         try { key = decrypt(existing.api_key) }
         catch { return bad('Stored API key could not be decrypted; enter it again') }
       }

@@ -169,3 +169,16 @@ export function matchesCreditPayment(link: {currency?: string; amount_paid?: num
   return Number.isSafeInteger(expected) && expected > 0 && link.currency === 'INR' &&
     link.amount === expected && link.amount_paid === expected;
 }
+
+export type ProviderPlan = {id:string;period:string;interval:number;item?:{amount:number;currency:string;active?:boolean}}
+export function planMatches(remote:ProviderPlan,id:string,cycle:BillingCycle,amount:number) {
+  return remote.id === id && /^plan_[a-zA-Z0-9]+$/.test(id) && remote.period === cycle &&
+    remote.interval === 1 && remote.item?.currency === 'INR' && remote.item.active !== false &&
+    Number.isSafeInteger(amount) && amount > 0 && remote.item.amount === amount
+}
+
+export async function verifyPlan(id:string,cycle:BillingCycle,amount:number) {
+  if(!/^plan_[a-zA-Z0-9]{1,64}$/.test(id))return false
+  const remote = await razorpayRequest<ProviderPlan>('GET','/plans/'+id)
+  return planMatches(remote,id,cycle,amount)
+}

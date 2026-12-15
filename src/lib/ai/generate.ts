@@ -1,3 +1,4 @@
+import { viaRouter } from './router'
 import {
   AiError,
   type AiConfig,
@@ -25,6 +26,10 @@ export interface GenerateArgs {
  */
 export async function generateReply(args: GenerateArgs): Promise<GenerateResult> {
   const { config, systemPrompt, messages } = args
+  const router = viaRouter(config.model)
+  if ((router && config.provider !== 'openai') || router !== config.apiKey.startsWith('sk-or-')) {
+    throw new AiError('Select OpenRouter and enter its matching API key.', { code: 'invalid_key' })
+  }
   const timeoutMs = aiRequestTimeoutMs()
   const providerArgs = {
     apiKey: config.apiKey,

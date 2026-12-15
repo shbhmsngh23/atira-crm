@@ -287,6 +287,11 @@ const flows = [],
       await go('/agents');
       await click('New agent');
       await p.fill('#agent-name', 'Billing agent');
+      await p.selectOption('#agent-provider', 'openrouter');
+      assert.equal(await p.inputValue('#agent-model'), 'openai/gpt-oss-120b');
+      await p.fill('#agent-key', 'sk-or-test');
+      await p.selectOption('#agent-provider', 'openai');
+      assert.equal(await p.inputValue('#agent-key'), '');
       await p.selectOption('#agent-key-source', 'platform');
       await p.fill('#agent-prompt', 'Offer a human handoff for billing.');
       await click('Create agent');

@@ -43,10 +43,10 @@ export async function POST(request: Request) {
     if (!apiKeyPlain) {
       const { data: existing } = await supabase
         .from('ai_configs')
-        .select('api_key')
+        .select('api_key, provider')
         .eq('account_id', accountId)
         .maybeSingle()
-      if (!existing?.api_key) {
+      if (!existing?.api_key || existing.provider !== provider) {
         return NextResponse.json(
           { error: 'Enter an API key to test.' },
           { status: 400 },

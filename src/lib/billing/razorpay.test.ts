@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { matchesCreditPayment, verifyWebhookSignature } from './razorpay';
+import { planMatches, matchesCreditPayment, verifyWebhookSignature } from './razorpay';
 
 const SECRET = 'whsec_test';
 const BODY = '{"event":"subscription.activated"}';
@@ -36,3 +36,13 @@ describe('AI wallet settlement', () => {
     }
   });
 });
+
+it('accepts only the selected INR subscription amount and exact billing cycle',()=>{
+  const plan={id:'plan_123',period:'monthly',interval:1,item:{currency:'INR',amount:199900}}
+  expect(planMatches(plan,plan.id,'monthly',199900)).toBe(true)
+  expect(planMatches(plan,plan.id,'yearly',199900)).toBe(false)
+  expect(planMatches(plan,'plan_456','monthly',199900)).toBe(false)
+  expect(planMatches({...plan,interval:2},plan.id,'monthly',199900)).toBe(false)
+  expect(planMatches({...plan,item:{...plan.item,currency:'USD'}},plan.id,'monthly',199900)).toBe(false)
+  expect(planMatches(plan,plan.id,'monthly',249900)).toBe(false)
+})

@@ -1,5 +1,7 @@
 'use client'
 
+import { AiModelPicker } from '@/components/ai-model-picker'
+import { routerPrefix, viaRouter } from '@/lib/ai/router'
 import { useCallback, useEffect, useState } from 'react'
 import { Loader2, Save } from 'lucide-react'
 import { toast } from 'sonner'
@@ -29,7 +31,7 @@ export function AdminAiSettings() {
   const [loading, setLoading] = useState(true)
   const [savingModel, setSavingModel] = useState(false)
   const [savingPackage, setSavingPackage] = useState(false)
-  const [model, setModel] = useState({ provider: 'openai' as AiProvider, model: '', api_key: '', input_credits_per_million: 1000, output_credits_per_million: 3000, is_enabled: false })
+  const [model, setModel] = useState({ provider: 'openai' as AiProvider, model: routerPrefix + 'openai/gpt-oss-120b', api_key: '', input_credits_per_million: 1000, output_credits_per_million: 3000, is_enabled: false })
   const [pack, setPack] = useState({ name: '', amount_inr: '', credits: '', sort_order: '0' })
   const [editPackageId, setEditPackageId] = useState<string | null>(null)
 
@@ -99,9 +101,8 @@ export function AdminAiSettings() {
         <CardHeader><CardTitle className="text-base">Platform models</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-2"><Label>Provider</Label><select value={model.provider} onChange={(e) => setModel({ ...model, provider: e.target.value as AiProvider })} className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"><option value="openai">OpenAI / ChatGPT</option><option value="anthropic">Anthropic / Claude</option><option value="gemini">Google Gemini</option></select></div>
-            <div className="space-y-2"><Label>Model ID</Label><Input value={model.model} onChange={(e) => setModel({ ...model, model: e.target.value })} placeholder="gpt-5.4-mini" /></div>
-            <div className="space-y-2 sm:col-span-2"><Label>Provider API key (leave blank to keep saved key)</Label><Input type="password" autoComplete="new-password" value={model.api_key} onChange={(e) => setModel({ ...model, api_key: e.target.value })} /></div>
+            <AiModelPicker id="platform" value={model} change={selection => setModel({ ...model, ...selection, is_enabled: false })} />
+            <div className="space-y-2 sm:col-span-2"><Label>{viaRouter(model.model) ? 'OpenRouter' : 'Provider'} API key (leave blank to keep saved key)</Label><Input type="password" autoComplete="new-password" value={model.api_key} onChange={(e) => setModel({ ...model, api_key: e.target.value })} /></div>
             <div className="space-y-2"><Label>Input credits / million tokens</Label><Input type="number" min={1} value={model.input_credits_per_million} onChange={(e) => setModel({ ...model, input_credits_per_million: Number(e.target.value) })} /></div>
             <div className="space-y-2"><Label>Output credits / million tokens</Label><Input type="number" min={1} value={model.output_credits_per_million} onChange={(e) => setModel({ ...model, output_credits_per_million: Number(e.target.value) })} /></div>
           </div>

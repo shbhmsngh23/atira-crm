@@ -137,7 +137,7 @@ export async function POST(request: Request) {
     let apiKeyPlain: string
     if (rawKey) {
       apiKeyPlain = rawKey
-    } else if (existing?.api_key) {
+    } else if (existing?.api_key && provider === existing.provider) {
       try {
         apiKeyPlain = decrypt(existing.api_key)
       } catch {
