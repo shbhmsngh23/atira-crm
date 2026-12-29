@@ -7,3 +7,8 @@ export function humanAgentRequired(ageMs: number, automated: boolean, approved: 
   if (!approved) throw new Error('Replies after 24 hours require Meta Human Agent approval.')
   return true
 }
+
+export function humanAgentEnabled(threadId: string) {
+  return process.env.META_HUMAN_AGENT_APPROVED === 'true' ||
+    (!!threadId && threadId === process.env.META_HUMAN_AGENT_TEST_THREAD)
+}

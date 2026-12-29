@@ -28,7 +28,7 @@ import {
   PanelRightOpen,
   PanelRightClose,
 } from "lucide-react";
-import { format, isToday, isYesterday, differenceInHours } from "date-fns";
+import { format, isToday, isYesterday } from "date-fns";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -232,34 +232,36 @@ export function MessageThread({
     };
   }, []);
 
-  // WhatsApp and Instagram use their standard reply window here. Messenger
-  // also permits the Human Agent tag for human replies for up to 7 days.
-  const sessionInfo = useMemo(() => {
-    if (!messages.length) return { expired: false, remaining: "" };
-
-    // Find last customer message
-    const lastCustomerMsg = [...messages]
-      .reverse()
-      .find((m) => m.sender_type === "customer");
-
-    if (!lastCustomerMsg) return { expired: true, remaining: tTimer("noCustomerMessages") };
-
-    const hoursSince = differenceInHours(new Date(), new Date(lastCustomerMsg.created_at));
-    const replyWindowHours = conversation?.channel === 'messenger' ? 24 * 7 : 24;
-    const expired = hoursSince >= replyWindowHours;
-
-    if (expired) {
-      return { expired: true, remaining: tTimer("expired") };
-    }
-
-    const hoursLeft = replyWindowHours - hoursSince;
-    const remaining =
-      hoursLeft >= 1
-        ? tTimer("xhRemaining", { hours: Math.floor(hoursLeft) })
-        : tTimer("xmRemaining", { minutes: Math.floor(hoursLeft * 60) });
-
-    return { expired, remaining };
-  }, [messages, tTimer, conversation?.channel]);
+  const [clock, setClock] = useState(() => Date.now())
+  const [enabledThread, setEnabledThread] = useState<string | null>(null)
+  const [confirmedInbound, setConfirmedInbound] = useState<string | null>(null)
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 30000)
+    return () => clearInterval(timer)
+  }, [])
+  const social = conversation?.channel === 'instagram' || conversation?.channel === 'messenger'
+  const thread = conversation?.id
+  const lastCustomer = messages.findLast(m => m.sender_type === 'customer' && m.conversation_id === thread)
+  const age = lastCustomer ? clock - Date.parse(lastCustomer.created_at) : Infinity
+  const eligible = social && age >= 86400000 && age < 7 * 86400000
+  useEffect(() => {
+    if (!eligible || !thread) return
+    const controller = new AbortController()
+    fetch('/api/meta/human-agent?id=' + encodeURIComponent(thread), { signal: controller.signal, cache: 'no-store' })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (!controller.signal.aborted) setEnabledThread(data?.enabled ? thread : null) })
+      .catch(() => { if (!controller.signal.aborted) setEnabledThread(null) })
+    return () => controller.abort()
+  }, [eligible, thread])
+  const extended = eligible && enabledThread === thread
+  const confirmed = extended && confirmedInbound === lastCustomer?.id
+  const left = (extended ? 7 : 1) * 86400000 - age
+  const sessionInfo = {
+    expired: !(left > 0),
+    remaining: !lastCustomer ? tTimer("noCustomerMessages") : !(left > 0) ? tTimer("expired")
+      : left >= 3600000 ? tTimer("xhRemaining", {hours: Math.floor(left / 3600000)})
+      : tTimer("xmRemaining", {minutes: Math.ceil(left / 60000)}),
+  }
 
   // Store latest callback in a ref so fetchMessages doesn't need to
   // depend on `onMessagesLoaded` — otherwise parent re-renders cause
@@ -494,6 +496,7 @@ export function MessageThread({
             conversation_id: conversation.id,
             message_type: "text",
             content_text: text,
+            human_support: confirmed,
             reply_to_message_id: replyToId,
           }),
         });
@@ -520,7 +523,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, t]
+    [conversation, onNewMessage, onUpdateMessage, t, confirmed]
   );
 
   const handleSendMedia = useCallback(
@@ -1182,11 +1185,18 @@ export function MessageThread({
         }}
       />
 
-      {/* Composer */}
+      {extended && lastCustomer && (
+        <label className="flex items-center gap-2 border-t bg-muted p-3 text-sm">
+          <input type="checkbox" checked={confirmed} onChange={e => setConfirmedInbound(e.target.checked ? lastCustomer.id : null)} />
+          Human Agent · I’m personally responding to this customer’s unresolved request. No automated or promotional messages.
+        </label>
+      )}
       <MessageComposer
         conversationId={conversation.id}
         channel={conversation.channel}
-        sessionExpired={sessionInfo.expired}
+        humanSupport={extended}
+        key={conversation.id + (extended ? '-manual' : '')}
+        sessionExpired={sessionInfo.expired || (extended && !confirmed)}
         onSend={handleSend}
         onSendMedia={handleSendMedia}
         onSendInteractive={handleSendInteractive}

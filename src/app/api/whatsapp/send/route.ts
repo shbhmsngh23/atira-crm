@@ -158,7 +158,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Instagram currently supports text replies from this inbox' }, { status: 400 })
       }
       try {
-        const messageId = await sendInstagramText(accountId, conversationId, content_text.trim(), userId)
+        const messageId = await sendInstagramText(accountId, conversationId, content_text.trim(), userId, { humanSupport: body.human_support === true })
         return NextResponse.json({ success: true, message_id: messageId, instagram_message_id: messageId })
       } catch (err) {
         console.error('[instagram send] failed:', err)
@@ -171,7 +171,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Facebook Messenger currently supports text replies from this inbox' }, { status: 400 })
       }
       try {
-        const messageId = await sendMessengerText(accountId, conversationId, content_text.trim(), userId)
+        const messageId = await sendMessengerText(accountId, conversationId, content_text.trim(), userId, { humanSupport: body.human_support === true })
         return NextResponse.json({ success: true, message_id: messageId, messenger_message_id: messageId })
       } catch (err) {
         console.error('[messenger send] failed:', err)

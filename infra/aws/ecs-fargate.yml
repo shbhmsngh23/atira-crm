@@ -33,6 +33,16 @@ Parameters:
     Default: ''
     NoEcho: true
     Description: Comma-separated verified Cognito email addresses with platform administration access.
+  HumanAgentApproved:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true','false']
+    Description: Enable only after Meta approves Human Agent for both channels.
+  HumanAgentTestThread:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[0-9a-fA-F-]{36}$'
+    Description: Optional single app-role test conversation for a review recording.
   EmbeddedSignupConfigId:
     Type: String
     AllowedPattern: '[0-9]{5,30}'
@@ -413,6 +423,8 @@ Resources:
             - { Name: META_APP_ID, Value: '1960351568677458' }
             - { Name: PLATFORM_ADMIN_EMAILS, Value: !Ref PlatformAdminEmails }
             - { Name: META_MESSENGER_CONFIG_ID, Value: !Ref MessengerLoginConfigId }
+            - { Name: META_HUMAN_AGENT_APPROVED, Value: !Ref HumanAgentApproved }
+            - { Name: META_HUMAN_AGENT_TEST_THREAD, Value: !Ref HumanAgentTestThread }
             - { Name: META_EMBEDDED_SIGNUP_CONFIG_ID, Value: !Ref EmbeddedSignupConfigId }
             - { Name: META_BUSINESS_CONNECT_CONFIG_ID, Value: !Ref BusinessConnectConfigId }
             - { Name: S3_CHAT_MEDIA_BUCKET, Value: !Ref ChatMediaBucket }

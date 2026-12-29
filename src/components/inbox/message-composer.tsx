@@ -110,6 +110,7 @@ interface MediaDraft {
 interface MessageComposerProps {
   conversationId: string;
   channel?: 'whatsapp' | 'instagram' | 'messenger';
+  humanSupport?: boolean;
   sessionExpired: boolean;
   onSend: (text: string, replyToId?: string) => void;
   onSendMedia: (payload: SendMediaPayload) => void;
@@ -133,6 +134,7 @@ const OPUS_ENCODER_PATH = "/opus/encoderWorker.min.js";
 export function MessageComposer({
   conversationId,
   channel = 'whatsapp',
+  humanSupport = false,
   sessionExpired,
   onSend,
   onSendMedia,
@@ -547,10 +549,10 @@ export function MessageComposer({
           />
         </div>
       )}
-      {sessionExpired && (
+      {sessionExpired && !humanSupport && (
         <div className="mb-2 flex items-center justify-between rounded-lg bg-amber-500/10 px-3 py-2">
           <p className="text-xs text-amber-400">
-            {t("sessionExpiredHint")}
+            {socialChannel ? "The reply window is closed. Wait for a new customer message." : t("sessionExpiredHint")}
           </p>
           {!socialChannel && <Button
             variant="ghost"
@@ -715,7 +717,7 @@ export function MessageComposer({
             size="sm"
             canAct={!readOnly}
             gateReason="send messages"
-            disabled={drafting}
+            disabled={drafting || humanSupport || sessionExpired}
             title={readOnly ? undefined : t("draftWithAI")}
             className="h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-primary"
             onClick={handleDraft}
@@ -736,7 +738,7 @@ export function MessageComposer({
               readOnly
                 ? t("readOnlyPlaceholder")
                 : sessionExpired
-                  ? t("sessionExpiredPlaceholder")
+                  ? humanSupport ? "Confirm manual support above" : socialChannel ? "Waiting for a customer message" : t("sessionExpiredPlaceholder")
                   : t("typeMessagePlaceholder")
             }
             disabled={sessionExpired || readOnly}

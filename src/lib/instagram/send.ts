@@ -1,4 +1,4 @@
-import { humanAgentRequired } from '@/lib/meta/reply-window'
+import { humanAgentEnabled, humanAgentRequired } from '@/lib/meta/reply-window'
 import { createAdminClient } from '@/lib/backend/server'
 import { decrypt } from '@/lib/whatsapp/encryption'
 
@@ -10,7 +10,7 @@ export async function sendInstagramText(
   conversationId: string,
   text: string,
   senderId: string,
-  options: { aiGenerated?: boolean; testTarget?: { recipient: string; sender: string } } = {},
+  options: { humanSupport?: boolean; aiGenerated?: boolean; testTarget?: { recipient: string; sender: string } } = {},
 ) {
   const admin = createAdminClient()
   const { data: conversation, error: conversationError } = await admin.from('conversations')
@@ -23,7 +23,8 @@ export async function sendInstagramText(
   const { data: lastInbound } = await admin.from('messages').select('created_at').eq('conversation_id', conversationId).eq('sender_type', 'customer').order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (!lastInbound) throw new Error('An Instagram customer message is required before replying')
   const ageMs = Date.now() - new Date(lastInbound.created_at).getTime()
-  const extended = humanAgentRequired(ageMs, !!options.aiGenerated, process.env.META_HUMAN_AGENT_APPROVED === 'true')
+  const extended = humanAgentRequired(ageMs, !!options.aiGenerated, humanAgentEnabled(conversationId))
+  if (extended && !options.humanSupport) throw new Error('Confirm this is a manual support reply in the inbox.')
   const { data: config } = await admin.from('instagram_config').select('instagram_account_id, access_token, status')
     .eq('account_id', accountId).maybeSingle()
   if (!config || config.status !== 'connected') throw new Error('Instagram is not connected')

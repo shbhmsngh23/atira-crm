@@ -1,10 +1,10 @@
-import { humanAgentRequired } from '@/lib/meta/reply-window'
+import { humanAgentEnabled, humanAgentRequired } from '@/lib/meta/reply-window'
 import { createAdminClient } from '@/lib/backend/server'
 import { decrypt } from '@/lib/whatsapp/encryption'
 
 const version = process.env.META_GRAPH_API_VERSION || 'v27.0'
 
-export async function sendMessengerText(accountId: string, conversationId: string, text: string, senderId: string, options: { aiGenerated?: boolean; testTarget?: { recipient: string; sender: string } } = {}) {
+export async function sendMessengerText(accountId: string, conversationId: string, text: string, senderId: string, options: { humanSupport?: boolean; aiGenerated?: boolean; testTarget?: { recipient: string; sender: string } } = {}) {
   const admin = createAdminClient()
   const { data: conversation, error } = await admin.from('conversations')
     .select('id, channel, contact_id, contacts!inner(messenger_scoped_user_id)')
@@ -17,7 +17,8 @@ export async function sendMessengerText(accountId: string, conversationId: strin
     .eq('sender_type', 'customer').order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (!inbound) throw new Error('A customer message is required before you can reply')
   const ageMs = Date.now() - new Date(inbound.created_at).getTime()
-  const extended = humanAgentRequired(ageMs, !!options.aiGenerated, process.env.META_HUMAN_AGENT_APPROVED === 'true')
+  const extended = humanAgentRequired(ageMs, !!options.aiGenerated, humanAgentEnabled(conversationId))
+  if (extended && !options.humanSupport) throw new Error('Confirm this is a manual support reply in the inbox.')
   const { data: config } = await admin.from('messenger_config').select('page_id, access_token, status').eq('account_id', accountId).maybeSingle()
   if (!config || config.status !== 'connected') throw new Error('Facebook Messenger is not connected')
   if (options.testTarget && (options.testTarget.recipient !== recipientId || options.testTarget.sender !== config.page_id)) throw new Error('Test identity changed')
