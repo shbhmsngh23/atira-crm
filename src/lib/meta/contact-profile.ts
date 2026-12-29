@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/backend/server'
 import { getInstagramMessagingUserProfile, downloadInstagramProfilePicture, type InstagramMessagingUserProfile } from '@/lib/instagram/meta'
-import { getMessengerProfile } from '@/lib/messenger/meta'
+import { getPageSender } from '@/lib/messenger/meta'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import { putMediaObject, mediaRouteUrl } from '@/lib/storage/aws-s3'
 
@@ -23,13 +23,15 @@ export async function enrichSocialContact(accountId: string, contactId: string, 
   if (contact.avatar_url && contact.name && contact.name !== fallback) return true
   let profile: InstagramMessagingUserProfile | undefined
   for (const table of channel === 'instagram' ? ['messenger_config', 'instagram_config'] : ['messenger_config']) {
-    const { data } = await client.from(table).select('access_token').eq('account_id', accountId).eq('status','connected').maybeSingle()
+    const { data } = await (table === 'messenger_config'
+      ? client.from('messenger_config').select('access_token,page_id')
+      : client.from('instagram_config').select('access_token')).eq('account_id', accountId).eq('status','connected').maybeSingle()
     if (!data?.access_token) continue
     try {
       const token = decrypt(data.access_token)
       const result = channel === 'instagram'
         ? await getInstagramMessagingUserProfile(senderId, token)
-        : await getMessengerProfile(senderId, token)
+        : await getPageSender('page_id' in data ? String(data.page_id) : '', senderId, token)
       if (result.name || result.username || result.profile_pic) {
         profile = result
         break

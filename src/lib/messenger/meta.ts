@@ -97,3 +97,38 @@ export async function getMessengerProfile(senderId: string, token: string) {
   }
   return { username: undefined, name: name || undefined, profile_pic: photo }
 }
+
+// Only use participant details returned for this Page's own authorized thread.
+// Never use public Facebook profile searches or guess an identity from a name.
+export async function getPageSender(pageId: string, senderId: string, token: string) {
+  if (!/^\d+$/.test(pageId) || !/^\d+$/.test(senderId) || pageId === senderId)
+    throw new Error('Invalid Page conversation')
+  let direct
+  try {
+    direct = await getMessengerProfile(senderId, token)
+    if (direct.name && direct.profile_pic) return direct
+  } catch (error) {
+    if (!(error instanceof GraphError && error.status === 400 && error.code === 100 && error.subcode === 33)) throw error
+  }
+  const url = new URL('https://graph.facebook.com/' + version + '/' + pageId + '/conversations')
+  url.searchParams.set('platform','MESSENGER')
+  url.searchParams.set('user_id',senderId)
+  url.searchParams.set('fields','participants')
+  url.searchParams.set('limit','1')
+  type Person = {id?:string; name?:string; picture?:{data?:{url?:string;is_silhouette?:boolean}}}
+  try {
+    const result = await graph<{data?:{participants?:{data?:Person[]}}[]}>(url,token)
+    const people = result.data?.[0]?.participants?.data ?? []
+    const peer = people.length === 2 && people.some(p=>p.id===pageId) ? people.find(p=>p.id===senderId) : undefined
+    const photo = peer?.picture?.data
+    return {
+      username: undefined,
+      name: direct?.name || peer?.name?.trim() || undefined,
+      profile_pic: direct?.profile_pic || (photo?.is_silhouette === false ? photo.url : undefined)
+    }
+  } catch (error) {
+    if (error instanceof GraphError) console.warn('[contact profile] Page conversation lookup', error.status, error.code, error.subcode)
+    if (!direct) throw error
+    return direct
+  }
+}
