@@ -59,3 +59,17 @@ it('uses independent name and photo fields when combined field queries are unsup
   vi.stubGlobal('fetch',fetch)
   expect(await getMessengerProfile('123','token')).toMatchObject({name:'Test User',profile_pic:'https://lookaside.fbsbx.com/pic'})
 })
+
+it('keeps a real picture even when every name field is unsupported',async()=>{
+  const fetch=vi.fn(async(url:URL)=>url.pathname.endsWith('/picture')
+    ? Response.json({data:{url:'https://lookaside.fbsbx.com/photo',is_silhouette:false}})
+    : Response.json({error:{code:100}},{status:400}))
+  vi.stubGlobal('fetch',fetch)
+  expect(await getMessengerProfile('123','token')).toMatchObject({name:undefined,profile_pic:'https://lookaside.fbsbx.com/photo'})
+})
+it('stops when Graph indicates an unavailable sender object',async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce(Response.json({error:{code:100,error_subcode:33}},{status:400}))
+  vi.stubGlobal('fetch',fetch)
+  await expect(getMessengerProfile('123','token')).rejects.toThrow()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})

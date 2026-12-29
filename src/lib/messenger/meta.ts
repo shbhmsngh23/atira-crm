@@ -1,5 +1,5 @@
 class GraphError extends Error {
-  constructor(message: string, readonly code?: number, readonly status?: number) {
+  constructor(message: string, readonly code?: number, readonly status?: number, readonly subcode?: number) {
     super(message)
   }
 }
@@ -19,8 +19,8 @@ async function graph<T>(url: URL, token: string, init?: RequestInit): Promise<T>
     signal: AbortSignal.timeout(8000),
     headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${token}` },
   })
-  const payload = await response.json().catch(() => ({})) as { error?: { message?: string; code?: number } }
-  if (!response.ok || payload.error) throw new GraphError(payload.error?.message || 'Meta request failed', payload.error?.code, response.status)
+  const payload = await response.json().catch(() => ({})) as { error?: { message?: string; code?: number; error_subcode?: number } }
+  if (!response.ok || payload.error) throw new GraphError(payload.error?.message || 'Meta request failed', payload.error?.code, response.status, payload.error?.error_subcode)
   return payload as T
 }
 
@@ -68,19 +68,17 @@ export async function getMessengerProfile(senderId: string, token: string) {
     if (profile.id && profile.id !== senderId) throw new Error('Messenger sender mismatch')
     return profile
   }
-  let user: Profile
-  try {
-    user = await read('name,first_name,last_name,profile_pic')
-  } catch (error) {
-    if (!(error instanceof GraphError)) throw error
-    console.warn('[contact profile] messenger lookup', { status: error.status, code: error.code })
-    // Older field sets can reject the combined query. Never retry access or token errors.
-    if (error.code !== 100 || error.status === 403) throw error
+  let user: Profile = {}
+  for (const fields of ['name,first_name,last_name,profile_pic','first_name,last_name,profile_pic','name','first_name,last_name']) {
     try {
-      user = await read('first_name,last_name,profile_pic')
-    } catch (fallback) {
-      if (!(fallback instanceof GraphError) || fallback.code !== 100 || fallback.status === 403) throw fallback
-      user = await read('name')
+      user = await read(fields)
+      break
+    } catch (error) {
+      if (!(error instanceof GraphError)) throw error
+      const { status, code, subcode } = error
+      console.warn('[contact profile] messenger lookup', { fields, status, code, subcode })
+      // Graph subcode 33 means the object is unavailable. Changing fields cannot help.
+      if (status !== 400 || code !== 100 || subcode === 33) throw error
     }
   }
   const name = user.name?.trim() || [user.first_name, user.last_name].filter(Boolean).join(' ').trim()
@@ -88,7 +86,13 @@ export async function getMessengerProfile(senderId: string, token: string) {
   // Graph can return only the scoped ID even when the picture edge is available.
   if (!photo) {
     const picture = new URL(url.origin + url.pathname + '/picture?type=large&redirect=false')
-    const result = await graph<{data?: {is_silhouette?: boolean; url?: string}}>(picture, token).catch(() => null)
+    const result = await graph<{data?: {is_silhouette?: boolean; url?: string}}>(picture, token).catch(error => {
+      if (error instanceof GraphError) {
+        const { status, code, subcode } = error
+        console.warn('[contact profile] messenger photo', { status, code, subcode })
+      }
+      return null
+    })
     if (result?.data?.is_silhouette === false) photo = result.data.url
   }
   return { username: undefined, name: name || undefined, profile_pic: photo }
