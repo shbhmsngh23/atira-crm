@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/backend/client";
 import { toast } from 'sonner'
-import { alertContent, desktopAlert } from '@/lib/notifications/deliver'
+import { alertContent, deliveryFailure, desktopAlert } from '@/lib/notifications/deliver'
 import type { Message, Notification as Alert } from "@/types";
 import {
   DEFAULT_NOTIFICATION_LABELS,
@@ -114,8 +114,12 @@ export function useBrowserNotifications(): void {
       deliver(title, body, 'thread:' + msg.conversation_id, conversationHref(msg.conversation_id))
     };
 
-    const channel = supabase
-      .channel("browser-notifications")
+    const channel = supabase.channel("browser-notifications")
+      .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, payload => {
+        if (payload.eventType === "DELETE") return
+        const alert = deliveryFailure(payload.new as Record<string, unknown>, (payload.old ?? {}) as Record<string, unknown>)
+        if (alert) deliver(alert.title, alert.body, alert.tag, alert.href)
+      })
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "messages" },

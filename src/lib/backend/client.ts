@@ -84,7 +84,7 @@ export function createPollingChannel(client: PostgrestClient, name: string) {
         try {
           const joinContact = name === "inbox-realtime" && table === "conversations";
           const alertFields = name === "browser-notifications" && table === "messages"
-            ? "id,conversation_id,sender_type,content_type,content_text,created_at" : "*";
+            ? "id,conversation_id,sender_type,status,content_type,content_text,created_at" : "*";
           let query = client.from(table).select(joinContact ? "*,contact:contacts(id,name,avatar_url,phone,wa_username,wa_user_id)" : alertFields).limit(250);
           const match = filter?.match(/^([\w.]+)=eq\.(.+)$/);
           if (match) query = query.eq(match[1], match[2]);

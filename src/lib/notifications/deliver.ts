@@ -30,3 +30,13 @@ export async function desktopAlert(title: string, body: string, tag: string, hre
   const notice = new Notification(title, options)
   notice.onclick = () => { notice.close(); window.focus(); window.location.assign(href) }
 }
+
+export function deliveryFailure(row: Record<string, unknown>, previous: Record<string, unknown>) {
+  if (row.status !== 'failed' || previous.status === 'failed' ||
+    !['agent','bot'].includes(String(row.sender_type)) ||
+    typeof row.conversation_id !== 'string' || !row.id) return null
+  return {
+    title: 'Message delivery failed', body: 'Open the conversation to check delivery before retrying.',
+    tag: 'failure:' + row.id, href: conversationHref(row.conversation_id),
+  }
+}

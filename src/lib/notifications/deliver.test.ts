@@ -6,3 +6,12 @@ it('links unread alerts and ignores read alerts',()=>{
   expect(alertContent({...row,conversation_id:'x&y'})?.href).toBe('/inbox?c=x%26y')
   expect(alertContent({...row,read_at:'now'})).toBeNull()
 })
+
+import { deliveryFailure } from './deliver'
+it('alerts once on failed outbound messages only', () => {
+  const row = { id:'abc', conversation_id:'thread', sender_type:'bot', status:'failed' }
+  expect(deliveryFailure(row, {} )?.tag).toBe('failure:abc')
+  expect(deliveryFailure(row, {status:'sent'})?.href).toContain('thread')
+  expect(deliveryFailure(row, row)).toBeNull()
+  expect(deliveryFailure({...row,sender_type:'customer'}, {})).toBeNull()
+})
