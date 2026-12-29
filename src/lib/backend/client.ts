@@ -83,7 +83,9 @@ export function createPollingChannel(client: PostgrestClient, name: string) {
         const { table, filter } = group[0];
         try {
           const joinContact = name === "inbox-realtime" && table === "conversations";
-          let query = client.from(table).select(joinContact ? "*,contact:contacts(id,name,avatar_url,phone,wa_username,wa_user_id)" : "*").limit(250);
+          const alertFields = name === "browser-notifications" && table === "messages"
+            ? "id,conversation_id,sender_type,content_type,content_text,created_at" : "*";
+          let query = client.from(table).select(joinContact ? "*,contact:contacts(id,name,avatar_url,phone,wa_username,wa_user_id)" : alertFields).limit(250);
           const match = filter?.match(/^([\w.]+)=eq\.(.+)$/);
           if (match) query = query.eq(match[1], match[2]);
           // Postgres does not guarantee order. An unordered limit can freeze a

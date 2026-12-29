@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import { Bell, BellRing, CircleAlert, Loader2 } from 'lucide-react';
+import { desktopAlert } from '@/lib/notifications/deliver';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 
@@ -84,13 +85,9 @@ export function BrowserNotificationsCard({ className }: { className?: string }) 
     }
   };
 
-  const sendTest = () => {
+  const sendTest = async () => {
     try {
-      new Notification(t('testTitle'), {
-        body: t('testBody'),
-        icon: '/icon',
-        tag: 'wacrm-test-notification',
-      });
+      await desktopAlert(t('testTitle'), t('testBody'), 'atira-test', '/notifications');
     } catch {
       toast.error(t('unsupported'));
     }

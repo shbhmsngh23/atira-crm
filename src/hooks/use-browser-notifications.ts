@@ -4,12 +4,13 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/backend/client";
-import type { Message } from "@/types";
+import { toast } from 'sonner'
+import { alertContent, desktopAlert } from '@/lib/notifications/deliver'
+import type { Message, Notification as Alert } from "@/types";
 import {
   DEFAULT_NOTIFICATION_LABELS,
   buildNotificationContent,
   conversationHref,
-  getNotificationPermission,
   pickContactDisplayName,
   readBrowserNotifyPref,
   shouldNotifyForMessage,
@@ -45,8 +46,7 @@ export function useBrowserNotifyPref(): boolean {
  * Own channel name so it coexists with the inbox page's subscription
  * and the sidebar's unread counters.
  *
- * Fires only while a dashboard tab is open — there is no service worker
- * or Web Push here, so a closed browser stays quiet.
+ * The dashboard polls for events while a tab is open.
  */
 export function useBrowserNotifications(): void {
   const enabled = useBrowserNotifyPref();
@@ -74,11 +74,23 @@ export function useBrowserNotifications(): void {
   const seenRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
-    if (!enabled) return;
-    if (getNotificationPermission() === "unsupported") return;
+
 
     const supabase = createClient();
     let cancelled = false;
+
+    const deliver = (title: string, body: string, tag: string, href: string) => {
+      if (cancelled) return
+      if (document.visibilityState === 'visible' && document.hasFocus()) {
+        toast(title, { id: tag, description: body, action: {
+          label: 'Open', onClick: () => router.push(href),
+        } })
+      } else if (enabled) {
+        void desktopAlert(title, body, tag, href).catch(() => {
+          if (!cancelled) toast(title, {id:tag, description:body})
+        })
+      }
+    }
 
     const notify = async (msg: Message) => {
       // One small select to put the contact's name in the title. A
@@ -99,24 +111,7 @@ export function useBrowserNotifications(): void {
         labelsRef.current,
       );
 
-      try {
-        const notification = new Notification(title, {
-          body,
-          // One alert per conversation: a second message from the same
-          // customer replaces the first instead of stacking.
-          tag: msg.conversation_id,
-          icon: "/icon",
-        });
-        notification.onclick = () => {
-          window.focus();
-          router.push(conversationHref(msg.conversation_id));
-          notification.close();
-        };
-      } catch (err) {
-        // Some browsers throw from the constructor (e.g. Android Chrome
-        // requires a service worker). Non-fatal.
-        console.error("[useBrowserNotifications] failed to show:", err);
-      }
+      deliver(title, body, 'thread:' + msg.conversation_id, conversationHref(msg.conversation_id))
     };
 
     const channel = supabase
@@ -125,12 +120,9 @@ export function useBrowserNotifications(): void {
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "messages" },
         (payload) => {
-          // Re-check every time: the user can revoke permission in the
-          // browser without the preference flipping.
-          if (getNotificationPermission() !== "granted") return;
           const msg = payload.new as Message;
           const shouldNotify = shouldNotifyForMessage(msg, {
-            documentVisible: document.visibilityState === "visible",
+            documentVisible: document.visibilityState === "visible" && document.hasFocus(),
             viewingConversationId: viewedConversationFromLocation(
               window.location.pathname,
               window.location.search,
@@ -141,6 +133,10 @@ export function useBrowserNotifications(): void {
           void notify(msg);
         },
       )
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications" }, payload => {
+        const alert = alertContent(payload.new as Alert)
+        if (alert) deliver(alert.title, alert.body, alert.tag, alert.href)
+      })
       .subscribe();
 
     return () => {

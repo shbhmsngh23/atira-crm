@@ -26,3 +26,10 @@ it('stops on explicit denial',async()=>{
   await expect(getPageSender('12','34','test')).rejects.toThrow()
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+it('requests the participant photo explicitly and ignores the Page photo',async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce(Response.json({error:{code:100,error_subcode:33}},{status:400}))
+    .mockResolvedValueOnce(Response.json({data:[{participants:{data:['12','34'].map(id=>({id,name:id,picture:{data:{url:'https://cdn.fbcdn.net/'+id,is_silhouette:false}}}))}}]}))
+  vi.stubGlobal('fetch',fetch)
+  expect((await getPageSender('12','34','test')).profile_pic).toBe('https://cdn.fbcdn.net/34')
+  expect(fetch.mock.calls[1][0].searchParams.get('fields')).toContain('picture')
+})

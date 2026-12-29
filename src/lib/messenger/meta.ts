@@ -113,11 +113,20 @@ export async function getPageSender(pageId: string, senderId: string, token: str
   const url = new URL('https://graph.facebook.com/' + version + '/' + pageId + '/conversations')
   url.searchParams.set('platform','MESSENGER')
   url.searchParams.set('user_id',senderId)
-  url.searchParams.set('fields','participants')
+  url.searchParams.set('fields',direct?.profile_pic ? 'participants' : 'participants{id,name,picture.type(large)}')
   url.searchParams.set('limit','1')
   type Person = {id?:string; name?:string; picture?:{data?:{url?:string;is_silhouette?:boolean}}}
   try {
-    const result = await graph<{data?:{participants?:{data?:Person[]}}[]}>(url,token)
+    type Conversations = {data?:{participants?:{data?:Person[]}}[]}
+    let result: Conversations
+    try {
+      result = await graph<Conversations>(new URL(url),token)
+    } catch (error) {
+      if (!(error instanceof GraphError) || error.status !== 400 || ![100,10,200].includes(error.code ?? 0) || direct?.profile_pic) throw error
+      // Some Graph versions only allow the default participant projection.
+      url.searchParams.set('fields','participants')
+      result = await graph<Conversations>(url,token)
+    }
     const people = result.data?.[0]?.participants?.data ?? []
     const peer = people.length === 2 && people.some(p=>p.id===pageId) ? people.find(p=>p.id===senderId) : undefined
     const photo = peer?.picture?.data
