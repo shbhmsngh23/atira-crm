@@ -21,6 +21,7 @@ phases:
       - docker build -f infra/aws/Dockerfile.migrations -t "$REGISTRY/$ECR_MIGRATIONS:$RELEASE_TAG" .
   post_build:
     commands:
+      - 'test "$CODEBUILD_BUILD_SUCCEEDING" = "1" || exit 1'
       - docker push "$REGISTRY/$ECR_APP:$RELEASE_TAG"
       - docker push "$REGISTRY/$ECR_POSTGREST:$RELEASE_TAG"
       - docker push "$REGISTRY/$ECR_MIGRATIONS:$RELEASE_TAG"

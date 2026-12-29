@@ -1,0 +1,18 @@
+version: 0.2
+
+env:
+  variables:
+    AWS_DEFAULT_REGION: ap-south-1
+    ECR_APP: atira-crm
+
+phases:
+  pre_build:
+    commands:
+      - ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+      - REGISTRY="$ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+      - RELEASE_TAG="release-$(date -u +%Y%m%d%H%M%S)-$CODEBUILD_BUILD_NUMBER"
+  build:
+    commands:
+      - docker build --build-arg NEXT_PUBLIC_SITE_URL=https://chat.atiralabs.com --build-arg NEXT_PUBLIC_APP_LOCALE=en -t "$REGISTRY/$ECR_APP:$RELEASE_TAG" .
+      - docker push "$REGISTRY/$ECR_APP:$RELEASE_TAG"

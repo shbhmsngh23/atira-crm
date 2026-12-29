@@ -85,3 +85,15 @@ The public legal pages are `https://chat.atiralabs.com/privacy` and `https://cha
 - Inbox updates currently use browser polling in the AWS compatibility client; this is not equivalent to a managed websocket/presence service. Treat low-latency realtime and multi-instance presence as unfinished until an AWS WebSocket/SSE service is implemented and load-tested.
 
 The stack retains RDS and S3 data on deletion. Backups and tested restores, security review, rate limiting across instances, incident response, and Meta production approval are required before calling the service fully production-ready.
+
+### Application-only releases
+
+When only the Next.js service changes, use the application build specification on the existing Mumbai builder after uploading the reviewed source archive. The archive must include both build specifications.
+
+```sh
+aws codebuild start-build --project-name atira-crm-image-builder --buildspec-override infra/aws/buildspec.app.yml --region ap-south-1 --profile atiralabs
+```
+
+Wait for a successful build. Verify the application image tag and digest in ECR against the build output. Change only AppImage in the CloudFormation update and inspect the change set before execution. Keep the existing PostgrestImage and MigrationImage values. Check the ECS rollout and production health after deployment.
+
+Use the full build for changes to the PostgREST sidecar, migrations or their dependencies. The full build checks the build phase result before pushing any images. Do not deploy a partial release if any required image is missing.
