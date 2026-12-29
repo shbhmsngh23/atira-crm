@@ -97,3 +97,9 @@ aws codebuild start-build --project-name atira-crm-image-builder --buildspec-ove
 Wait for a successful build. Verify the application image tag and digest in ECR against the build output. Change only AppImage in the CloudFormation update and inspect the change set before execution. Keep the existing PostgrestImage and MigrationImage values. Check the ECS rollout and production health after deployment.
 
 Use the full build for changes to the PostgREST sidecar, migrations or their dependencies. The full build checks the build phase result before pushing any images. Do not deploy a partial release if any required image is missing.
+
+### Verify an application release
+
+Run `bash infra/aws/check-release.sh RELEASE_TAG` at the repository root, replacing RELEASE_TAG with the tag produced by CodeBuild. The default AWS profile is atiralabs in Mumbai. Override AWS_PROFILE if your read-only profile has another name.
+
+The script checks the account, stack image, scheduler configuration, ECS rollout, task image, healthy targets and public HTTP responses. It returns nonzero while an old revision drains, even if CloudFormation already reports UPDATE_COMPLETE. Wait for ECS to finish and run again. A passing result does not exercise signed-in customer workflows, payments, or Meta message delivery.
