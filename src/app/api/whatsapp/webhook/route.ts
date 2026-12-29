@@ -274,6 +274,17 @@ export async function POST(request: Request) {
     }
   })
 
+  if (process.env.ATIRA_VOICE_PILOT === 'true' && body.entry?.some(entry => entry.changes.some(change => change.field === 'calls'))) {
+    try {
+      const {routeCalls} = await import('@/lib/voice/bridge')
+      await routeCalls(supabaseAdmin(), body.entry)
+    } catch {
+      // Retry the signed batch. Message inserts and call reservations are idempotent.
+      console.error('[voice] handoff unavailable')
+      return NextResponse.json({error:'Voice unavailable'}, {status:503})
+    }
+  }
+
   return NextResponse.json({ status: 'received' }, { status: 200 })
 }
 
@@ -282,6 +293,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
 
   for (const entry of body.entry) {
     for (const change of entry.changes) {
+      if (change.field === 'calls') continue
       // Template-lifecycle events (status / quality / components
       // updates from Meta) come in on a different change.field and
       // have a different value shape — route them through the

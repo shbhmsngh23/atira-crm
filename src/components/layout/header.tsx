@@ -27,6 +27,7 @@ const pageTitles: Record<string, string> = {
   "/broadcasts": "broadcasts",
   "/automations": "automations",
   "/flows": "flows",
+  "/calling": "calling",
   "/agents": "aiAgents",
   "/admin": "platformAdmin",
   "/settings": "settings",
