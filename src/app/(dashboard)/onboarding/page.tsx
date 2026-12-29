@@ -3,6 +3,7 @@
 import {useEffect,useState} from 'react'
 import Link from 'next/link'
 import {Button} from '@/components/ui/button'
+import {isMetaTestNumber, type SenderInfo} from '@/lib/whatsapp/sender'
 import {BillingSettings} from '@/components/settings/billing-settings'
 import {MetaBusinessConnect} from '@/components/settings/meta-business-connect'
 import {EmbeddedSignupCard} from '@/components/settings/embedded-signup-card'
@@ -60,7 +61,7 @@ export default function OnboardingPage() {
 }
 
 function WhatsAppStep({back,next}:{back:()=>void;next:()=>void}) {
-  const [status,setStatus]=useState<{connected:boolean;phone_info?:{display_phone_number?:string};reason?:string}|null>(null)
+  const [status,setStatus]=useState<{connected:boolean;phone_info?:SenderInfo;reason?:string}|null>(null)
   const [revision,setRevision]=useState(0)
   const [replace,setReplace]=useState(false)
   const refresh=()=>{setStatus(null);setReplace(false);setRevision(v=>v+1)}
@@ -81,10 +82,14 @@ function WhatsAppStep({back,next}:{back:()=>void;next:()=>void}) {
       : status.reason==='unavailable' ? <p role="alert">Could not check WhatsApp. <Button onClick={refresh}>Retry</Button></p>
       : status.connected && !replace ? <>
         <p role="status">WhatsApp connected {status.phone_info?.display_phone_number}</p>
+        {isMetaTestNumber(status.phone_info,status.phone_info?.id)
+          ? <p>Meta test number. No payment method is needed for sandbox testing.</p>
+          : <p>Meta bills your business directly for WhatsApp. <Link className="underline" href="/settings?tab=billing&section=meta" target="_blank" rel="noopener noreferrer">Review your WhatsApp payment method</Link> before sending paid messages.</p>}
         <Button onClick={next}>Continue to inbox</Button>
         <Button variant="outline" onClick={()=>setReplace(true)}>Choose a different number</Button>
       </> : <>
         <p>Continue with Facebook. Select the same business portfolio, then choose your WhatsApp Business Account and phone number in Meta.</p>
+        <p>Already using the WhatsApp Business app? If Meta offers the option to connect your existing app, choose it and follow the prompts on your phone to keep using both.</p>
         <EmbeddedSignupCard onConnected={refresh}/>
       </>}
     <div className="flex flex-wrap gap-3">

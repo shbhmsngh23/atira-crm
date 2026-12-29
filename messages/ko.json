@@ -1,5 +1,14 @@
 {
   "LoginPage": {
+    "headline": "모든 대화를 하나의 받은편지함에서",
+    "channels": "WhatsApp, Instagram, Messenger를 한 곳에서 관리하세요.",
+    "delivery": "배송 조회가 가능한가요?",
+    "stock": "파란색 재고가 있나요?",
+    "thanks": "빠른 답변 감사합니다!",
+    "show": "비밀번호 표시",
+    "hide": "비밀번호 숨기기",
+    "privacy": "개인정보 처리방침",
+    "offline": "연결을 확인한 후 다시 시도하세요.",
     "titleAccept": "로그인하여 수락하기",
     "titleWelcome": "다시 오신 것을 환영합니다",
     "descAccept": "로그인하시면 초대 페이지로 이동합니다.",

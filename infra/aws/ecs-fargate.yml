@@ -33,6 +33,10 @@ Parameters:
     Default: ''
     NoEcho: true
     Description: Comma-separated verified Cognito email addresses with platform administration access.
+  EmbeddedSignupConfigId:
+    Type: String
+    AllowedPattern: '[0-9]{5,30}'
+    Description: Public Meta WhatsApp Embedded Signup configuration ID.
   MessengerLoginConfigId:
     Type: String
     Default: ''
@@ -409,6 +413,7 @@ Resources:
             - { Name: META_APP_ID, Value: '1960351568677458' }
             - { Name: PLATFORM_ADMIN_EMAILS, Value: !Ref PlatformAdminEmails }
             - { Name: META_MESSENGER_CONFIG_ID, Value: !Ref MessengerLoginConfigId }
+            - { Name: META_EMBEDDED_SIGNUP_CONFIG_ID, Value: !Ref EmbeddedSignupConfigId }
             - { Name: META_BUSINESS_CONNECT_CONFIG_ID, Value: !Ref BusinessConnectConfigId }
             - { Name: S3_CHAT_MEDIA_BUCKET, Value: !Ref ChatMediaBucket }
             - { Name: S3_AVATARS_BUCKET, Value: !Ref AvatarBucket }
@@ -418,7 +423,6 @@ Resources:
             - { Name: ENCRYPTION_KEY, ValueFrom: !Sub '${RuntimeSecretArn}:ENCRYPTION_KEY::' }
             - { Name: META_APP_SECRET, ValueFrom: !Sub '${RuntimeSecretArn}:META_APP_SECRET::' }
             - { Name: META_WEBHOOK_VERIFY_TOKEN, ValueFrom: !Sub '${RuntimeSecretArn}:META_WEBHOOK_VERIFY_TOKEN::' }
-            - { Name: META_EMBEDDED_SIGNUP_CONFIG_ID, ValueFrom: !Sub '${RuntimeSecretArn}:META_EMBEDDED_SIGNUP_CONFIG_ID::' }
             - { Name: META_INSTAGRAM_CONFIG_ID, ValueFrom: !Sub '${RuntimeSecretArn}:META_INSTAGRAM_CONFIG_ID::' }
             - { Name: AUTOMATION_CRON_SECRET, ValueFrom: !Sub '${RuntimeSecretArn}:AUTOMATION_CRON_SECRET::' }
             - { Name: RAZORPAY_KEY_ID, ValueFrom: !Sub '${RuntimeSecretArn}:RAZORPAY_KEY_ID::' }

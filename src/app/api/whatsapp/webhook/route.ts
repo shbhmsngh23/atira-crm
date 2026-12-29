@@ -1,3 +1,4 @@
+import { adSource } from '@/lib/whatsapp/ad-referral'
 import { NextResponse, after } from 'next/server'
 import { createAdminClient } from '@/lib/backend/server'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
@@ -86,6 +87,7 @@ interface WhatsAppMessage {
    * in `button.payload` (Meta's own template editor doesn't ask for a
    * payload and mirrors the label into it).
    */
+  referral?: unknown
   button?: { text?: string; payload?: string }
   /** Present when the customer swipe-replies to one of our messages. */
   context?: { id: string }
@@ -1004,6 +1006,7 @@ async function processMessage(
       conversation_id: conversation.id,
       contact_id: contactRecord.id,
       whatsapp_message_id: message.id,
+      ...adSource(message.referral),
       content_type: contentType,
       text: contentText,
     })

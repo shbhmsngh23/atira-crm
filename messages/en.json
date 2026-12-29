@@ -1,5 +1,14 @@
 {
   "LoginPage": {
+    "headline": "One inbox for every conversation.",
+    "channels": "Manage WhatsApp, Instagram and Messenger together.",
+    "delivery": "Can I track my delivery?",
+    "stock": "Is the blue one still available?",
+    "thanks": "Thanks for the quick reply!",
+    "show": "Show password",
+    "hide": "Hide password",
+    "privacy": "Privacy policy",
+    "offline": "Check your connection and try again.",
     "titleAccept": "Sign in to accept",
     "titleWelcome": "Welcome back",
     "descAccept": "Sign in and we'll take you to the invitation.",

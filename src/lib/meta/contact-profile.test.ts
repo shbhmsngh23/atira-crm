@@ -45,3 +45,17 @@ it('does not retry profile access denials', async () => {
   await expect(getMessengerProfile('123','token')).rejects.toThrow('access denied')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+it('loads the photo for an ID-only Messenger profile',async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce(Response.json({id:'123'}))
+    .mockResolvedValueOnce(Response.json({data:{url:'https://lookaside.fbsbx.com/pic',is_silhouette:false}}))
+  vi.stubGlobal('fetch',fetch)
+  expect((await getMessengerProfile('123','token')).profile_pic).toBe('https://lookaside.fbsbx.com/pic')
+})
+it('uses independent name and photo fields when combined field queries are unsupported',async()=>{
+  const invalid=()=>Response.json({error:{code:100}},{status:400})
+  const fetch=vi.fn().mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid())
+    .mockResolvedValueOnce(Response.json({id:'123',name:'Test User'}))
+    .mockResolvedValueOnce(Response.json({data:{url:'https://lookaside.fbsbx.com/pic',is_silhouette:false}}))
+  vi.stubGlobal('fetch',fetch)
+  expect(await getMessengerProfile('123','token')).toMatchObject({name:'Test User',profile_pic:'https://lookaside.fbsbx.com/pic'})
+})

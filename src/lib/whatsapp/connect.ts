@@ -156,6 +156,7 @@ export async function saveWhatsAppConnection(
   let phoneInfo
   try {
     phoneInfo = await verifyPhoneNumber({
+      onboarding: true,
       phoneNumberId: phone_number_id,
       accessToken: access_token,
     })
@@ -258,7 +259,12 @@ export async function saveWhatsAppConnection(
   // is not a failure, just an incomplete-but-valid save.
   let registrationSkipped = false
 
-  const needsRegistration = !sandbox && (!sameNumber || (!options.storePin && Boolean(pin)))
+  // A Business App number must finish coexistence in Meta. Never reset its PIN.
+  if (phoneInfo.is_on_biz_app && phoneInfo.platform_type !== 'CLOUD_API') {
+    return NextResponse.json({error: 'Finish linking your WhatsApp Business app with Meta before connecting.'}, {status: 409})
+  }
+  if (phoneInfo.is_on_biz_app) registeredAt ??= new Date().toISOString()
+  const needsRegistration = !phoneInfo.is_on_biz_app && !sandbox && (!sameNumber || (!options.storePin && Boolean(pin)))
   if (needsRegistration) {
     if (!pin) {
       // No PIN provided. Meta TEST numbers (Developer Console) are

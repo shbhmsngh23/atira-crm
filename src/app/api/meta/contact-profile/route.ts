@@ -17,6 +17,8 @@ export async function POST(request: NextRequest) {
     if (!data || !['instagram','messenger'].includes(data.channel))
       return NextResponse.json({ error: 'Conversation unavailable' }, { status: 404 })
     const updated = await enrichSocialContact(ctx.accountId, data.contact_id, data.channel)
-    return NextResponse.json({ updated }, { status: updated ? 200 : 502 })
+    const { data: contact } = await ctx.supabase.from('contacts').select('avatar_url')
+      .eq('account_id', ctx.accountId).eq('id', data.contact_id).maybeSingle()
+    return NextResponse.json({ updated, hasPhoto: Boolean(contact?.avatar_url) })
   } catch (error) { return toErrorResponse(error) }
 }

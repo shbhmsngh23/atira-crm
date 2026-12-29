@@ -1,5 +1,14 @@
 {
   "LoginPage": {
+    "headline": "Uma caixa de entrada para todas as conversas.",
+    "channels": "Gerencie WhatsApp, Instagram e Messenger em um só lugar.",
+    "delivery": "Posso rastrear o meu pedido?",
+    "stock": "Ainda tem em azul?",
+    "thanks": "Obrigado pela resposta rápida!",
+    "show": "Mostrar senha",
+    "hide": "Ocultar senha",
+    "privacy": "Privacidade",
+    "offline": "Verifique a conexão e tente novamente.",
     "titleAccept": "Entre para aceitar",
     "titleWelcome": "Bem-vindo de volta",
     "descAccept": "Entre e levaremos você até o convite.",

@@ -248,6 +248,37 @@ const flows = [],
         await show();
       }
     };
+    await exercise('login, recovery, invitations and mobile layout', async () => {
+      const guest = await browser.newContext();
+      try {
+        const page = await guest.newPage();
+        await guest.route('**/*', route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== base) return route.abort();
+          if (url.pathname === '/api/auth/login') return route.fulfill({status:401,json:{error:'Invalid login'}});
+          return route.continue();
+        });
+        await page.goto(base + '/login', {timeout:50000});
+        await page.getByRole('heading',{name:'Welcome back'}).waitFor();
+        for (const [width,height] of [[1440,900],[390,844],[320,740]]) {
+          await page.setViewportSize({width,height});
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+          if (process.env.ATIRA_PREVIEW) await page.addStyleTag({content:'nextjs-portal{display:none!important}'});
+          if (process.env.ATIRA_PREVIEW) await page.screenshot({path:process.env.ATIRA_PREVIEW+'/login-'+width+'.png',fullPage:true});
+        }
+        await page.locator('#email').fill('login@example.invalid');
+        await page.locator('#password').fill('example');
+        await page.getByRole('button',{name:'Show password'}).click();
+        assert.equal(await page.locator('#password').getAttribute('type'),'text');
+        await page.getByRole('button',{name:'Hide password'}).click();
+        assert.equal(await page.locator('#password').getAttribute('type'),'password');
+        await page.getByRole('button',{name:'Sign in',exact:true}).click();
+        await page.getByText('Invalid login',{exact:true}).waitFor({timeout:5000});
+        assert.equal(await page.getByText('Forgot password?').getAttribute('href'),'/forgot-password');
+        await page.goto(base+'/login?invite=sample%2Bcode');
+        assert.equal(await page.getByText('Create account').getAttribute('href'),'/signup?invite=sample%2Bcode');
+      } finally { await guest.close(); }
+    });
     await exercise('admin key save and reload', async () => {
       await go('/admin');
       const key = p.locator('#platform-key');

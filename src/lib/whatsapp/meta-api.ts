@@ -19,6 +19,8 @@ export interface MetaSendResult {
 }
 
 export interface MetaPhoneInfo {
+  is_on_biz_app?: boolean
+  platform_type?: string
   id: string
   display_phone_number: string
   verified_name?: string
@@ -111,6 +113,7 @@ async function throwMetaError(response: Response, fallback: string): Promise<nev
 // ============================================================
 
 export interface VerifyPhoneNumberArgs {
+  onboarding?: boolean
   phoneNumberId: string
   accessToken: string
 }
@@ -123,7 +126,7 @@ export async function verifyPhoneNumber(
   args: VerifyPhoneNumberArgs
 ): Promise<MetaPhoneInfo> {
   const { phoneNumberId, accessToken } = args
-  const url = `${META_API_BASE}/${phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating`
+  const url = `${META_API_BASE}/${phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating${args.onboarding ? ',is_on_biz_app,platform_type' : ''}`
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   })

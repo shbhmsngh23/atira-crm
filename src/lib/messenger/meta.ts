@@ -75,12 +75,18 @@ export async function getMessengerProfile(senderId: string, token: string) {
     if (!(error instanceof GraphError)) throw error
     console.warn('[contact profile] messenger lookup', { status: error.status, code: error.code })
     // Older field sets can reject the combined query. Never retry access or token errors.
-    if (error.code !== 100) throw error
-    user = await read('first_name,last_name,profile_pic')
+    if (error.code !== 100 || error.status === 403) throw error
+    try {
+      user = await read('first_name,last_name,profile_pic')
+    } catch (fallback) {
+      if (!(fallback instanceof GraphError) || fallback.code !== 100 || fallback.status === 403) throw fallback
+      user = await read('name')
+    }
   }
   const name = user.name?.trim() || [user.first_name, user.last_name].filter(Boolean).join(' ').trim()
   let photo = user.profile_pic
-  if (!photo && name) {
+  // Graph can return only the scoped ID even when the picture edge is available.
+  if (!photo) {
     const picture = new URL(url.origin + url.pathname + '/picture?type=large&redirect=false')
     const result = await graph<{data?: {is_silhouette?: boolean; url?: string}}>(picture, token).catch(() => null)
     if (result?.data?.is_silhouette === false) photo = result.data.url

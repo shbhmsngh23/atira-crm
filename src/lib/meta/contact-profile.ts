@@ -68,5 +68,5 @@ export async function enrichSocialContact(accountId: string, contactId: string, 
       return !!name
     }
   }
-  return true
+  return Boolean(name || contact.avatar_url || profile.profile_pic)
 }

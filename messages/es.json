@@ -1,5 +1,14 @@
 {
   "LoginPage": {
+    "headline": "Una bandeja para todas tus conversaciones.",
+    "channels": "Gestiona WhatsApp, Instagram y Messenger en un solo lugar.",
+    "delivery": "¿Puedo rastrear mi pedido?",
+    "stock": "¿Todavía está disponible en azul?",
+    "thanks": "¡Gracias por responder tan rápido!",
+    "show": "Mostrar contraseña",
+    "hide": "Ocultar contraseña",
+    "privacy": "Privacidad",
+    "offline": "Comprueba tu conexión e inténtalo de nuevo.",
     "titleAccept": "Inicia sesión para aceptar",
     "titleWelcome": "Bienvenido de nuevo",
     "descAccept": "Inicia sesión y te llevaremos a la invitación.",

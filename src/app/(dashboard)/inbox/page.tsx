@@ -392,26 +392,41 @@ function InboxPageInner() {
     };
   }, []);
 
-  /**
-   * Manual refresh trigger for the thread-header refresh button.
-   * Bumps the same resyncToken the reconnect / visibility paths use,
-   * so it goes through the existing dedupe & refetch plumbing — no
-   * separate code path to keep in sync.
-   */
-  const handleManualRefresh = useCallback(async () => {
-    setResyncToken((n) => n + 1);
-    if (!activeConversation || !["instagram", "messenger"].includes(activeConversation.channel ?? "")) return;
+  // Older conversations can predate profile access. Retry when opened without
+  // polling Graph on each inbox update or replacing agent-uploaded photos.
+  const profileAttempts = useRef(new Map<string, number>());
+  const refreshContact = useCallback(async (conversationId: string, manual: boolean) => {
+    const attempts = profileAttempts.current;
+    const now = Date.now();
+    if (!manual && now - (attempts.get(conversationId) ?? 0) < 300_000) return;
+    for (const [id, at] of attempts) if (now - at >= 300_000) attempts.delete(id);
+    attempts.set(conversationId, now);
     try {
       const response = await fetch("/api/meta/contact-profile", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId: activeConversation.id }),
+        body: JSON.stringify({ conversationId }),
       });
       if (!response.ok) throw new Error();
-      setResyncToken((n) => n + 1);
+      const result = await response.json();
+      if (result.updated) setResyncToken(n => n + 1);
+      if (manual && !result.hasPhoto) toast.info("Meta did not return a profile picture. You can add one in Contact details.");
     } catch {
-      toast.info("Messages refreshed. Meta could not refresh this contact’s profile.");
+      if (manual) toast.info("Messages refreshed. Meta could not refresh this contact’s profile.");
     }
-  }, [activeConversation]);
+  }, []);
+
+  useEffect(() => {
+    if (activeConversation?.channel !== "messenger" || !activeContact?.id || activeContact.avatar_url) return;
+    const id = activeConversation.id;
+    const timer = window.setTimeout(() => void refreshContact(id, false), 600);
+    return () => window.clearTimeout(timer);
+  }, [activeConversation?.channel, activeConversation?.id, activeContact?.id, activeContact?.avatar_url, refreshContact]);
+
+  const handleManualRefresh = useCallback(async () => {
+    setResyncToken(n => n + 1);
+    if (activeConversation && ["instagram", "messenger"].includes(activeConversation.channel ?? ""))
+      await refreshContact(activeConversation.id, true);
+  }, [activeConversation, refreshContact]);
 
   const handleConversationsLoaded = useCallback(
     (loaded: Conversation[]) => {
