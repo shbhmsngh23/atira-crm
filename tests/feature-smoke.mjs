@@ -215,7 +215,7 @@ const flows = [],
         return send({enabled:true,appId:'123',configId:'456',graphVersion:'v23.0'});
       }
       if (path === '/api/whatsapp/config') return send({connected:!!selectedAssets,phone_info:{display_phone_number:'Phone B'}});
-      if (path === '/api/whatsapp/embedded-signup') return send({enabled:true});
+      if (path === '/api/whatsapp/embedded-signup') return send({enabled:true, appId:'12345',configId:'54321',graphVersion:'v27.0'});
       return send({});
     });
     const p = await ctx.newPage();
@@ -388,6 +388,11 @@ const flows = [],
       await p.getByText('Connect your business', { exact: true }).waitFor();
       await click('Set up WhatsApp only');
       await p.getByRole('heading',{name:'WhatsApp Business Account and phone number'}).waitFor();
+      await p.evaluate(() => { window.FB = {login: (callback,opts) => {window.signupOptions=opts;callback({})}}; });
+      await click('Keep using WhatsApp Business app');
+      assert.deepEqual(await p.evaluate(()=>window.signupOptions.extras),{version:'v4',featureType:'whatsapp_business_app_onboarding'});
+      await click('Connect WhatsApp with Facebook');
+      assert.equal(await p.evaluate(()=>window.signupOptions.extras.featureType),undefined);
       await click('Back to Page and Instagram');
       await click('Back to plans');
       await click('Continue with trial');

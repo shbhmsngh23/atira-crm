@@ -1,3 +1,4 @@
+import { parseAppText, type AppEcho } from '@/lib/whatsapp/app-echo'
 import { adSource } from '@/lib/whatsapp/ad-referral'
 import { NextResponse, after } from 'next/server'
 import { createAdminClient } from '@/lib/backend/server'
@@ -119,6 +120,7 @@ interface WhatsAppWebhookEntry {
         parent_user_id?: string
       }>
       messages?: WhatsAppMessage[]
+      message_echoes?: AppEcho[]
       statuses?: Array<{
         id: string
         status: string
@@ -310,8 +312,9 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
         }
       }
 
-      // Handle incoming messages
-      if (!value.messages || !value.contacts) continue
+      const appEcho = change.field === 'smb_message_echoes'
+      if (appEcho ? !Array.isArray(value.message_echoes) : !value.messages || !value.contacts) continue
+      if (!value.metadata?.phone_number_id) continue
 
       const phoneNumberId = value.metadata.phone_number_id
 
@@ -352,6 +355,28 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
 
       const config = configRows[0]
 
+      if (appEcho) {
+        if (config.status !== 'connected' || config.waba_id !== entry.id) continue
+        for (const echo of value.message_echoes ?? []) {
+          const text = parseAppText(echo, value.metadata.display_phone_number)
+          if (!text) continue
+          const contact = await findOrCreateContact(config.account_id, config.user_id, resolveInboundIdentity({from:text.phone}))
+          if (!contact) continue
+          const thread = await findOrCreateConversation(config.account_id, config.user_id, contact.contact.id)
+          if (!thread) continue
+          const id = thread.conversation.id
+          const {data: rows,error} = await supabaseAdmin().from('messages').upsert({
+            conversation_id:id, sender_type:'agent', content_type:'text', content_text:text.body,
+            status:'sent', message_id:text.id, created_at:text.at, ai_generated:false,
+          },{onConflict:'conversation_id,message_id',ignoreDuplicates:true}).select('id')
+          if (error) console.error('[whatsapp] app echo insert failed',error.code)
+          if (!rows?.length) continue
+          await supabaseAdmin().from('conversations').update({last_message_text:text.body,last_message_at:text.at})
+            .eq('account_id',config.account_id).eq('id',id).or('last_message_at.is.null,last_message_at.lte.'+text.at)
+        }
+        continue
+      }
+      if (!value.messages || !value.contacts) continue
       const decryptedAccessToken = decrypt(config.access_token)
 
       for (let i = 0; i < value.messages.length; i++) {

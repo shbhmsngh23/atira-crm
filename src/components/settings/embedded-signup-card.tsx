@@ -128,7 +128,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
   useEffect(() => () => { attempt.current++; waiting.current = false; }, []);
 
   const finish = useCallback(
-    async (code: string, current: number) => {
+    async (code: string, current: number, coexistence: boolean) => {
       // The popup's FINISH message usually lands before this callback;
       // give it a moment if not. The server can also work the ids out.
       for (let i = 0; i < 10 && !selection.current.waba_id; i++) {
@@ -140,7 +140,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
       const res = await fetch('/api/whatsapp/embedded-signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, ...selection.current, cancelled: undefined }),
+        body: JSON.stringify({ code, ...selection.current, coexistence }),
       });
       const payload = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -161,7 +161,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
     [onConnected, t],
   );
 
-  async function start() {
+  async function start(coexistence = false) {
     if (!settings?.appId || !settings.configId || !settings.graphVersion) return;
     const current = ++attempt.current;
     waiting.current = true;
@@ -179,7 +179,7 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
             cancel();
             return;
           }
-          finish(code, current)
+          finish(code, current, coexistence)
             .catch((err: Error) => toast.error(err.message))
             .finally(() => { if (current === attempt.current) { setSaving(false); cancel(); } });
         },
@@ -187,9 +187,9 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
           config_id: settings.configId,
           response_type: 'code',
           override_default_response_type: true,
-          // Meta Embedded Signup v4 no longer uses the v2/v3 session
-          // info version and featureType extras.
-          extras: { setup: {} },
+          extras: coexistence
+            ? { version: 'v4', featureType: 'whatsapp_business_app_onboarding' }
+            : { version: 'v4', setup: {} },
         },
       );
     } catch (err) {
@@ -210,6 +210,12 @@ export function EmbeddedSignupCard({ onConnected }: { onConnected: () => void })
           {busy ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />}
           {busy ? t('embeddedConnecting') : 'Connect WhatsApp with Facebook'}
         </Button>
+        <div className="space-y-2 border-t pt-3">
+          <p className="text-sm text-muted-foreground">Already using the mobile app? Choose this option for an eligible existing number and follow Meta’s instructions on your phone.</p>
+          <Button type="button" variant="outline" className="h-auto whitespace-normal" onClick={() => void start(true)} disabled={busy || !settings?.enabled}>
+            Keep using WhatsApp Business app
+          </Button>
+        </div>
         {busy && !saving && <Button variant="ghost" onClick={cancel}>Cancel sign-in</Button>}
         {!settings?.enabled && <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-muted-foreground"><AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-500" /><span>Meta sign-in is not enabled yet. Atira CRM is finishing its Facebook Login for Business setup. Once enabled, you will sign in to Facebook and choose your business and WhatsApp number here.</span></div>}
       </CardContent>

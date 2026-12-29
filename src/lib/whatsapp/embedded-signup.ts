@@ -64,6 +64,7 @@ export function pickSingle<T>(
 }
 
 export interface SignupRequest {
+  coexistence?: true
   code: string
   phoneNumberId: string | null
   wabaId: string | null
@@ -85,5 +86,6 @@ export function parseSignupRequest(body: unknown): SignupRequest | { error: stri
   const wabaId = id(b.waba_id)
   if (phoneNumberId === false) return { error: "'phone_number_id' must be a numeric Meta id" }
   if (wabaId === false) return { error: "'waba_id' must be a numeric Meta id" }
-  return { code, phoneNumberId, wabaId }
+  if (b.coexistence !== undefined && typeof b.coexistence !== 'boolean') return {error:'Invalid signup mode'}
+  return { code, phoneNumberId, wabaId, ...(b.coexistence === true ? {coexistence:true as const} : {}) }
 }

@@ -131,8 +131,8 @@ export async function POST(request: NextRequest) {
       ctx.supabase,
       ctx.userId,
       ctx.accountId,
-      { phone_number_id: phoneNumberId, waba_id: wabaId, access_token: accessToken, pin },
-      { storePin: true, grant },
+      { phone_number_id: phoneNumberId, waba_id: wabaId, access_token: accessToken, pin: parsed.coexistence ? null : pin },
+      { storePin: !parsed.coexistence, grant, coexistence: parsed.coexistence },
     )
   } catch (err) {
     return toErrorResponse(err)

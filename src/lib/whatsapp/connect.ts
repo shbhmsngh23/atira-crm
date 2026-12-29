@@ -74,7 +74,7 @@ export async function saveWhatsAppConnection(
   userId: string,
   accountId: string,
   body: WhatsAppConnectionInput,
-  options: { storePin?: boolean; testOnly?: boolean; grant?: import("./meta-api").BusinessTokenInfo } = {},
+  options: { coexistence?: boolean; storePin?: boolean; testOnly?: boolean; grant?: import("./meta-api").BusinessTokenInfo } = {},
 ): Promise<NextResponse> {
   const { phone_number_id, waba_id, access_token, verify_token, pin } = body
 
@@ -168,6 +168,9 @@ export async function saveWhatsAppConnection(
     return NextResponse.json({ error: 'Only Meta test numbers are allowed here.' }, { status: 400 })
   }
 
+  if (options.coexistence && (phoneInfo.is_on_biz_app !== true || phoneInfo.platform_type !== 'CLOUD_API')) {
+    return NextResponse.json({error: 'Meta has not confirmed Business app coexistence for this number. Finish linking on your phone and try again. No registration or PIN change was attempted.'}, {status:409})
+  }
   const sandbox = isMetaTestNumber(phoneInfo, phone_number_id)
   if (options.storePin || options.grant) {
     const error = businessGrantError(options.grant, waba_id ?? '', sandbox)
