@@ -279,6 +279,33 @@ const flows = [],
         assert.equal(await page.getByText('Create account').getAttribute('href'),'/signup?invite=sample%2Bcode');
       } finally { await guest.close(); }
     });
+    await exercise('incoming, failed send and assignment alerts', async () => {
+      await go('/settings');
+      await p.bringToFront();
+      const conversation_id = randomUUID();
+      const message = {id:randomUUID(), conversation_id, sender_type:'customer', content_type:'text', content_text:'Synthetic incoming alert', created_at:new Date().toISOString()};
+      (db.messages ??= []).push(message);
+      const toast = text => p.locator('[data-sonner-toast]').filter({hasText:text}).first().waitFor({timeout:15000});
+      await toast(message.content_text);
+      const outbound = {...message,id:randomUUID(),sender_type:'agent',status:'sent'};
+      db.messages.push(outbound);
+      await p.waitForTimeout(6000);
+      outbound.status='failed';
+      (db.notifications ??= []).push({id:randomUUID(),user_id:id,account_id,conversation_id,title:'Synthetic assignment',type:'conversation_assigned',created_at:new Date().toISOString()});
+      await Promise.all([toast('Message delivery failed'),toast('Synthetic assignment')]);
+      await ctx.grantPermissions(['notifications'],{origin:base});
+      await p.evaluate(()=>localStorage.setItem('wacrm:browser-notifications','1'));
+      await go('/settings');
+      await p.evaluate(()=>Object.defineProperty(document,'hasFocus',{value:()=>false}));
+      db.messages.push({...message,id:randomUUID(),created_at:new Date().toISOString()});
+      await p.waitForFunction(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const notices = await registration?.getNotifications();
+        return notices?.some(n => n.body.includes('Synthetic incoming alert'));
+      },null,{timeout:18000});
+      await p.evaluate(async()=>{for(const n of await (await navigator.serviceWorker.ready).getNotifications()) n.close()});
+      db.messages=[]; db.notifications=[];
+    });
     await exercise('admin key save and reload', async () => {
       await go('/admin');
       const key = p.locator('#platform-key');
