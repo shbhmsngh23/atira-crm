@@ -4,8 +4,7 @@ import { createAdminClient } from '@/lib/backend/server'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { verifyMetaWebhookChallenge } from '@/lib/whatsapp/webhook-verification'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
-import { loadBillingState } from '@/lib/billing/server'
-import { PaymentRequiredError } from '@/lib/auth/account'
+import { inboundAccess } from '@/lib/billing/inbound'
 
 export const runtime = 'nodejs'
 
@@ -46,9 +45,7 @@ export async function POST(request: Request) {
       const messageId = event.message?.mid
       const text = event.message?.text
       if (!senderId || !recipientId || !messageId || !text || event.message?.is_echo || recipientId !== pageId) continue
-      const { data: prior } = await admin.from('messages').select('id').eq('message_id', messageId).maybeSingle()
-      if (prior) continue
-
+      // The insert below deduplicates on (conversation_id, message_id) per workspace.
       let { data: contact } = await admin.from('contacts').select('id,name').eq('account_id', config.account_id)
         .eq('messenger_scoped_user_id', senderId).maybeSingle()
       if (!contact) {
@@ -77,7 +74,9 @@ export async function POST(request: Request) {
       const createdAt = event.timestamp ? new Date(event.timestamp).toISOString() : new Date().toISOString()
       const { error } = await admin.from('messages').insert({ conversation_id: conversation.id, sender_type: 'customer', content_type: 'text', content_text: text, message_id: messageId, status: 'delivered', created_at: createdAt })
       if (error) { if (error.code !== '23505') console.error('[messenger webhook] message insert failed', error); continue }
-      await admin.from('conversations').update({ last_message_text: text, last_message_at: createdAt, updated_at: new Date().toISOString() }).eq('id', conversation.id)
+      await admin.from('conversations').update({ last_message_text: text, last_message_at: createdAt, updated_at: new Date().toISOString() })
+        .eq('id', conversation.id).eq('account_id', config.account_id)
+        .or('last_message_at.is.null,last_message_at.lte.' + createdAt)
       await admin.rpc('increment_conversation_unread', { p_conversation_id: conversation.id })
       const accountId = config.account_id
       const conversationId = conversation.id
@@ -85,13 +84,8 @@ export async function POST(request: Request) {
       const userId = config.user_id
       after(async () => { await enrichSocialContact(accountId, contactId, 'messenger') })
       after(async () => {
-        try {
-          const { plan, usable } = await loadBillingState(admin as unknown as Parameters<typeof loadBillingState>[0], accountId)
-          if (!usable || !plan.feature_ai) return
-        } catch (error) {
-          if (error instanceof PaymentRequiredError) return
-          console.error('[messenger webhook] AI entitlement lookup failed:', error)
-        }
+        const access = await inboundAccess(admin as unknown as Parameters<typeof inboundAccess>[0], accountId)
+        if (!access.ai) return
         await dispatchInboundToAiReply({ accountId, conversationId, contactId, configOwnerUserId: userId, channel: 'messenger',
               ...(/^Atira [0-9a-f]{8} /i.test(text.trim()) ? { testCandidate: { phone: senderId, sender: recipientId, text } } : {}),
             })

@@ -4,8 +4,7 @@ import { decrypt } from '@/lib/whatsapp/encryption'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { verifyMetaWebhookChallenge } from '@/lib/whatsapp/webhook-verification'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
-import { loadBillingState } from '@/lib/billing/server'
-import { PaymentRequiredError } from '@/lib/auth/account'
+import { inboundAccess } from '@/lib/billing/inbound'
 import { enrichSocialContact } from '@/lib/meta/contact-profile'
 
 export const runtime = 'nodejs'
@@ -67,8 +66,7 @@ export async function POST(request: Request) {
       const messageId = event.message?.mid
       const text = event.message?.text
       if (!senderId || !recipientId || !messageId || !text || event.message?.is_echo || recipientId !== entry.id) continue
-      const { data: prior } = await client.from('messages').select('id').eq('message_id', messageId).maybeSingle()
-      if (prior) continue
+      // The insert below deduplicates on (conversation_id, message_id) per workspace.
       let { data: contact } = await client.from('contacts').select('id, name').eq('account_id', config.account_id).eq('instagram_scoped_user_id', senderId).maybeSingle()
       if (!contact) {
         const { data: created, error } = await client.from('contacts').insert({ account_id: config.account_id, user_id: config.user_id, phone: '', instagram_scoped_user_id: senderId, name: `Instagram user ${senderId.slice(-6)}` }).select('id, name').single()
@@ -92,7 +90,9 @@ export async function POST(request: Request) {
       const { error: messageError } = await client.from('messages').insert({ conversation_id: conversation.id, sender_type: 'customer', content_type: 'text', content_text: text, message_id: messageId, status: 'delivered', created_at: createdAt })
       if (messageError) { if (messageError.code !== '23505') console.error('[instagram webhook] message insert failed', { code: messageError.code || 'unknown' }); continue }
       persistedMessages++
-      await client.from('conversations').update({ last_message_text: text, last_message_at: createdAt, updated_at: new Date().toISOString() }).eq('id', conversation.id)
+      await client.from('conversations').update({ last_message_text: text, last_message_at: createdAt, updated_at: new Date().toISOString() })
+        .eq('id', conversation.id).eq('account_id', config.account_id)
+        .or('last_message_at.is.null,last_message_at.lte.' + createdAt)
       await client.rpc('increment_conversation_unread', { p_conversation_id: conversation.id })
 
       // Respond after Meta receives its webhook acknowledgement. The AI
@@ -106,18 +106,8 @@ export async function POST(request: Request) {
         await Promise.allSettled([
           enrichSocialContact(accountId, contactId, 'instagram'),
           (async () => {
-            try {
-              const { plan, usable } = await loadBillingState(
-                client as unknown as Parameters<typeof loadBillingState>[0],
-                accountId,
-              )
-              if (!usable || !plan.feature_ai) return
-            } catch (error) {
-              if (error instanceof PaymentRequiredError) return
-              // Match the WhatsApp webhook's fail-open behavior for a billing
-              // lookup outage; the AI account-level toggle remains authoritative.
-              console.error('[instagram webhook] AI entitlement lookup failed:', error)
-            }
+            const access = await inboundAccess(client as unknown as Parameters<typeof inboundAccess>[0], accountId)
+            if (!access.ai) return
             await dispatchInboundToAiReply({
               accountId,
               conversationId,

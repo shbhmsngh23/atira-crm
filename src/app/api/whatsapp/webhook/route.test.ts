@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Shared, hoisted state the module mocks close over. Reset per test.
 const h = vi.hoisted(() => ({
+  loadBillingState: vi.fn(),
   runAutomationsForTrigger: vi.fn(),
   dispatchInboundToFlows: vi.fn(),
   dispatchInboundToAiReply: vi.fn(),
@@ -44,6 +45,7 @@ const h = vi.hoisted(() => ({
   },
 }))
 
+vi.mock('@/lib/billing/server', () => ({loadBillingState: h.loadBillingState}))
 vi.mock('next/server', () => ({
   after: (cb: () => Promise<void> | void) => {
     h.state.afterCallbacks.push(cb)
@@ -373,6 +375,9 @@ async function runStatusWebhook(status: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.loadBillingState.mockResolvedValue({
+    usable: true, plan: {feature_ai:true, feature_flows:true, feature_api:true},
+  })
   h.state.messageUpsertResult = [{ id: 'msg-1' }]
   h.state.priorCustomerMsgCount = 0
   h.state.replyContextParent = null
@@ -420,6 +425,17 @@ beforeEach(() => {
 })
 
 describe('inbound webhook: idempotent insert (#367)', () => {
+  it('retains the inbound message and unread count during a billing outage without paid actions', async () => {
+    h.loadBillingState.mockRejectedValueOnce(new Error('temporary outage'))
+    await runWebhook()
+    expect(h.state.upsertCalls).toHaveLength(1)
+    expect(h.state.rpcCalls).toHaveLength(1)
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+    expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+    expect(h.dispatchWebhookEvent).not.toHaveBeenCalled()
+  })
+
   it('a genuine first delivery persists once and fans out downstream', async () => {
     await runWebhook()
 

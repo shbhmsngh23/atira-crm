@@ -22,8 +22,7 @@ import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
-import { PaymentRequiredError } from '@/lib/auth/account'
-import { loadBillingState } from '@/lib/billing/server'
+import { inboundAccess } from '@/lib/billing/inbound'
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
@@ -553,7 +552,7 @@ async function handleStatusUpdate(status: {
   if (msgRow) {
     const conv = msgRow.conversations as { account_id: string } | null
     const accountId = conv?.account_id
-    if (accountId) {
+    if (accountId && (await inboundAccess(supabaseAdmin(), accountId)).api) {
       await dispatchWebhookEvent(
         supabaseAdmin(),
         accountId,
@@ -736,11 +735,7 @@ async function processMessage(
   if (!convResult) return
   const conversation = convResult.conversation
 
-  // Emit conversation.created as soon as the thread is opened — BEFORE
-  // the reaction short-circuit below — so a conversation first opened by
-  // a reaction still fires the event, and a subscriber always sees the
-  // thread open before its first message.received.
-  if (convResult.created) {
+  const publishCreated = async () => {
     await dispatchWebhookEvent(supabaseAdmin(), accountId, 'conversation.created', {
       conversation_id: conversation.id,
       contact_id: contactRecord.id,
@@ -752,6 +747,7 @@ async function processMessage(
   // Done before parseMessageContent so the media-URL fetch is skipped.
   if (message.type === 'reaction') {
     await handleReaction(message, conversation.id, contactRecord.id)
+    if (convResult.created && (await inboundAccess(supabaseAdmin(), accountId)).api) await publishCreated()
     return
   }
 
@@ -899,7 +895,9 @@ async function processMessage(
   // The inbound message itself is always stored (above) so a lapsed
   // workspace never loses customer messages; it just stops getting bot
   // replies, automations and API webhooks until it picks a plan.
-  const entitlements = await loadInboundEntitlements(accountId)
+  const entitlements = await inboundAccess(supabaseAdmin(), accountId)
+  if (convResult.created && entitlements.api) await publishCreated()
+  if (!entitlements.usable) return
 
   // ============================================================
   // Flow runner dispatch.
@@ -1035,35 +1033,6 @@ async function processMessage(
       content_type: contentType,
       text: contentText,
     })
-  }
-}
-
-/**
- * What the account's plan lets inbound processing do. A lapsed or
- * missing subscription turns everything off. An unexpected error
- * loading the plan fails open, because an outage in the billing tables
- * must not silently stop every customer's bots.
- */
-async function loadInboundEntitlements(accountId: string): Promise<{
-  usable: boolean
-  flows: boolean
-  ai: boolean
-  api: boolean
-}> {
-  try {
-    const { plan, usable } = await loadBillingState(supabaseAdmin(), accountId)
-    return {
-      usable,
-      flows: usable && plan.feature_flows,
-      ai: usable && plan.feature_ai,
-      api: usable && plan.feature_api,
-    }
-  } catch (err) {
-    if (err instanceof PaymentRequiredError) {
-      return { usable: false, flows: false, ai: false, api: false }
-    }
-    console.error('[webhook] billing lookup failed, not gating:', err)
-    return { usable: true, flows: true, ai: true, api: true }
   }
 }
 
