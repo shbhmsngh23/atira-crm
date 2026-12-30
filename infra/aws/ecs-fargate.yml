@@ -585,7 +585,7 @@ Resources:
             if (!secret.AUTOMATION_CRON_SECRET) throw new Error('AUTOMATION_CRON_SECRET is missing');
             const responses = await Promise.all(paths.map(async (path) => {
               const response = await fetch(new URL(path, process.env.APP_URL), {
-                method: 'POST',
+                method: 'GET', redirect: 'error',
                 headers: { 'x-cron-secret': secret.AUTOMATION_CRON_SECRET },
               });
               if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}`);

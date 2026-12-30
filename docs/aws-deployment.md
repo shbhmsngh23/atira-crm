@@ -78,7 +78,7 @@ The public legal pages are `https://chat.atiralabs.com/privacy` and `https://cha
 ## Operations and external services
 
 - Configure Meta WhatsApp and Instagram webhook callback URLs as `https://chat.atiralabs.com/api/whatsapp/webhook` and `https://chat.atiralabs.com/api/instagram/webhook` after app review and webhook verification.
-- Schedule `/api/broadcasts/cron`, `/api/automations/cron`, and `/api/flows/cron` once per minute with an authenticated scheduler sending `x-cron-secret`. No scheduler resource is created by this initial stack.
+- Schedule `/api/broadcasts/cron`, `/api/automations/cron`, and `/api/flows/cron` once per minute with an authenticated scheduler sending `x-cron-secret`. The stack includes the scheduler Lambda. It uses GET and refuses redirects. Check queued broadcasts, pending automations and active flow runs before restoring a stopped schedule.
 - Set Razorpay credentials only when billing is configured.
 - Configure a verified SES identity and production sending access before relying on Cognito email delivery at scale. Cognito's default email sender is intended for limited testing.
 - Set CloudWatch alarms for ECS desired/running task count, ALB unhealthy targets and 5xx responses, RDS storage/CPU/connections, and application errors. The template keeps 90 days of app logs.
