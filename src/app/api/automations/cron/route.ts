@@ -105,3 +105,6 @@ export async function GET(request: Request) {
 
   return NextResponse.json({ processed, skipped })
 }
+
+// AWS EventBridge invokes this authenticated handler via POST.
+export const POST = GET

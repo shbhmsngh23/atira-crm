@@ -37,3 +37,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Broadcast worker failed' }, { status: 500 });
   }
 }
+
+// AWS EventBridge invokes this authenticated handler via POST.
+export const POST = GET
