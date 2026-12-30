@@ -207,6 +207,20 @@ describe('OpenRouter', () => {
     expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'openai/gpt-oss-120b', reasoning: { exclude: true } })
     expect(reply).toMatchObject({ text: 'Hi', usage: { totalTokens: 14 } })
   })
+  it('limits inference to reviewed processors and fails closed on a missing entry', async () => {
+    try {
+      vi.stubEnv('ATIRA_OPENROUTER_PROCESSORS','')
+      const request = { ...args, config: config({ model, apiKey: 'sk-or-test' }) }
+      await expect(generateReply(request)).rejects.toMatchObject({code:'provider_error'})
+      expect(fetch).not.toHaveBeenCalled()
+      vi.stubEnv('ATIRA_OPENROUTER_PROCESSORS','test-provider')
+      vi.mocked(fetch).mockResolvedValue(okResponse({ choices:[{message:{content:'Hi'}}] }))
+      await generateReply(request)
+      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).provider).toEqual({
+        only:['test-provider'],allow_fallbacks:false,data_collection:'deny',zdr:true,
+      })
+    } finally { vi.unstubAllEnvs() }
+  })
   it('rejects keys for other destinations before any request', async () => {
     for (const cfg of [config({ model }), config({ apiKey: 'sk-or-test' })]) {
       await expect(generateReply({ ...args, config: cfg })).rejects.toMatchObject({ code: 'invalid_key' })
