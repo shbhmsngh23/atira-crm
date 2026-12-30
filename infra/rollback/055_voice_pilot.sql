@@ -5,6 +5,7 @@ DO $$ BEGIN
 END $$;
 CREATE SCHEMA voice_pilot_archive;
 REVOKE ALL ON SCHEMA voice_pilot_archive FROM PUBLIC,anon,authenticated,service_role;
+DROP FUNCTION voice_release_stale(uuid);
 DROP FUNCTION voice_event(uuid,text,text,integer,text,text,text,integer);
 ALTER TABLE voice_routes SET SCHEMA voice_pilot_archive;
 ALTER TABLE voice_calls SET SCHEMA voice_pilot_archive;

@@ -14,7 +14,7 @@ CREATE TABLE voice_routes (
 CREATE TABLE voice_calls (
  account_id uuid NOT NULL REFERENCES voice_routes(account_id) ON DELETE CASCADE,
  call_id text NOT NULL, phone_id text NOT NULL, workflow_id integer NOT NULL,
- caller text NOT NULL, state text NOT NULL CHECK(state IN ('reserved','ended','missed','declined')),
+ caller text NOT NULL, state text NOT NULL CHECK(state IN ('reserved','ended','missed','declined','unconfirmed')),
  rate integer NOT NULL, held integer NOT NULL, seconds integer, charged integer,
  created_at timestamptz NOT NULL DEFAULT now(), ended_at timestamptz,
  PRIMARY KEY(account_id,call_id)
@@ -48,7 +48,7 @@ BEGIN
  IF NOT FOUND THEN RETURN 'unmapped'; END IF;
  SELECT * INTO c FROM voice_calls WHERE account_id=p_account AND call_id=p_id;
  IF FOUND THEN
-   IF c.phone_id<>p_phone OR c.workflow_id<>p_workflow THEN RETURN 'unmapped'; END IF;
+   IF c.phone_id<>p_phone OR c.workflow_id<>p_workflow OR c.caller IS DISTINCT FROM p_caller THEN RETURN 'unmapped'; END IF;
    IF c.state<>'reserved' THEN RETURN c.state; END IF;
    IF p_event='connect' THEN RETURN CASE WHEN r.enabled THEN 'reserved' ELSE 'disabled' END; END IF;
    IF p_seconds IS NULL OR p_seconds NOT BETWEEN 0 AND 86400 THEN RAISE EXCEPTION 'invalid duration'; END IF;
@@ -74,4 +74,26 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION voice_event(uuid,text,text,integer,text,text,text,integer) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION voice_event(uuid,text,text,integer,text,text,text,integer) TO service_role;
+-- A pilot call is limited to 120 seconds. Without a terminal receipt
+-- after ten minutes, refund once and retain a terminal reconciliation flag.
+CREATE FUNCTION voice_release_stale(p_account uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
+DECLARE released bigint; n integer;
+BEGIN
+ PERFORM 1 FROM voice_routes WHERE account_id=p_account FOR UPDATE;
+ IF NOT FOUND THEN RETURN 0; END IF;
+ WITH expired AS (
+   UPDATE voice_calls SET state='unconfirmed', charged=0
+    WHERE account_id=p_account AND state='reserved' AND created_at<now()-interval '10 minutes'
+    RETURNING account_id,call_id,held
+ ), refunds AS (
+   INSERT INTO voice_ledger(account_id,reference,action,delta)
+   SELECT account_id,call_id,'settle',held FROM expired RETURNING delta
+ )
+ SELECT count(*),coalesce(sum(delta),0) INTO n,released FROM refunds;
+ IF n>0 THEN UPDATE voice_routes SET credits=credits+released WHERE account_id=p_account; END IF;
+ RETURN n;
+END $$;
+REVOKE ALL ON FUNCTION voice_release_stale(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION voice_release_stale(uuid) TO service_role;
 COMMIT;

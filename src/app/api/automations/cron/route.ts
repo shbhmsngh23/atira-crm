@@ -33,6 +33,18 @@ export async function GET(request: Request) {
   }
 
   const admin = supabaseAdmin()
+  // Reuse the authenticated minute tick without making the existing queue
+  // depend on the pilot or allowing the caller to choose a tenant.
+  const pilotAccount = process.env.ATIRA_VOICE_ACCOUNT
+  if (process.env.ATIRA_VOICE_PILOT === 'true' && pilotAccount) {
+    try {
+      const { data, error } = await admin.rpc('voice_release_stale', { p_account: pilotAccount })
+      if (error) console.error('[voice] stale hold reconciliation failed')
+      else if (data) console.warn('[voice] unconfirmed calls refunded', { count: data })
+    } catch {
+      console.error('[voice] wallet unavailable')
+    }
+  }
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')

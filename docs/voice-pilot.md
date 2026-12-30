@@ -21,3 +21,9 @@ Run npm test and npm run typecheck. To reproduce wallet checks install @electric
 Monitor handoff failures, Redis availability, repeated 503s, stale holds over three minutes and unexpected charges. Never log SDP, credentials or transcripts. On failure disable new calls at the route, leave termination processing running and reconcile open reservations against verified events. Disable both flags, revert both deployments, then apply infra/rollback/055_voice_pilot.sql to archive settled records. Rotate the staging key. The rollback refuses open reservations.
 
 Compute cost per connected minute from billable recognition minutes, input and output tokens, speech characters or seconds and monthly hosting divided by connected minutes. Measure silence, interruptions, concurrent capacity and egress before setting rates. No paid service is configured by this pilot.
+
+## Temporary Mumbai verification
+
+Package only committed code from the checked-out CRM and Agents trees with infra/voice-staging/package.sh. The CloudFormation template creates an unprivileged, time-limited CodeBuild job with access to one test archive and its own logs. It has no production secrets or publishing role. Remove the stack and staging archive after the test. This checks synthetic media, envelope compatibility and wallet logic. It does not expose a public endpoint or authorize real Meta calls.
+
+The authenticated automation tick refunds a reservation after ten minutes with no termination receipt. A refund is final even if a late event arrives. Inspect unconfirmed rows manually. Keep the scheduler method aligned with its handler and verify the backlog before enabling any automatic processing.

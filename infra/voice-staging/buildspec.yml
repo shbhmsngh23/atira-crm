@@ -1,0 +1,19 @@
+version: 0.2
+phases:
+  install:
+    runtime-versions:
+      nodejs: 22
+    commands:
+      - pip3 install -q uv
+      - uv venv --python 3.13 .venv
+      - uv pip install -q -r api/requirements.txt
+      - SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PIPECAT_AI=0.0.0.dev1 uv pip install -q './pipecat[cartesia,deepgram,openai,elevenlabs,groq,google,azure,sarvam,soundfile,silero,webrtc,speechmatics,openrouter,camb,mcp,inworld,smallest]' pytest pytest-asyncio
+      - uv pip uninstall opencv-python || true
+      - uv pip install -q opencv-python-headless
+      - npm install --ignore-scripts --no-audit --no-fund --prefix tests @electric-sql/pglite@0.6.4
+  build:
+    commands:
+      - node tests/voice-wallet.mjs
+      - node --experimental-strip-types infra/voice-staging/probe.mjs
+      - .venv/bin/python infra/voice-staging/probe.py
+      - ATIRA_VOICE_UNIT_TEST=true DATABASE_URL=postgresql+asyncpg://localhost:1/test_db REDIS_URL=redis://localhost:1/0 HF_HUB_OFFLINE=1 .venv/bin/python -m pytest -p no:cacheprovider --noconftest api/tests/telephony/whatsapp api/tests/telephony/test_setup_checklists.py api/tests/test_add_call_disposition_code.py -q
