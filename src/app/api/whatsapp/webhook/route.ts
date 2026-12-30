@@ -274,6 +274,16 @@ export async function POST(request: Request) {
     }
   })
 
+  if (process.env.ATIRA_QA_VOICE && body.entry?.some(entry => entry.changes.some(c => c.field === 'calls'))) {
+    try {
+      const { relayQA } = await import('@/lib/voice/qa-relay')
+      await relayQA(body.entry)
+    } catch {
+      console.warn('[voice] test handoff failed')
+      return NextResponse.json({ error: 'Test handoff unavailable' }, { status: 503 })
+    }
+  }
+
   return NextResponse.json({ status: 'received' }, { status: 200 })
 }
 
@@ -282,6 +292,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
 
   for (const entry of body.entry) {
     for (const change of entry.changes) {
+      if (change.field === 'calls') continue
       // Template-lifecycle events (status / quality / components
       // updates from Meta) come in on a different change.field and
       // have a different value shape — route them through the
