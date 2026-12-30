@@ -1048,3 +1048,10 @@ describe('status webhook: failed statuses keep Meta\'s reason (#535)', () => {
     expect(h.state.recipientUpdates[0]).not.toHaveProperty('error_code')
   })
 })
+
+it('stores only the validated ad identifier on the idempotent message',async()=>{
+  const source_id='12345678901234567890'
+  await runWebhook({...TEXT_MESSAGE,referral:{source_type:'ad',source_id,ctwa_clid:'sensitive-click',headline:'private-creative'}})
+  expect(h.state.upsertCalls[0].row.ad_source_id).toBe(source_id)
+  expect(JSON.stringify(h.state.upsertCalls)).not.toMatch(/sensitive-click|private-creative/)
+})

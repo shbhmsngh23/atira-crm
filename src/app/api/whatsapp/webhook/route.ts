@@ -828,6 +828,8 @@ async function processMessage(
   // ONLY on a genuine first insert — an empty result means this delivery
   // was a replay. This is the single idempotency boundary that must sit
   // BEFORE the unread bump and all downstream fan-out below (issue #367).
+  const source=adSource(message.referral)
+  const adId='referral' in source?source.referral?.source_id:undefined
   const { data: insertedRows, error: msgError } = await supabaseAdmin()
     .from('messages')
     .upsert(
@@ -836,6 +838,7 @@ async function processMessage(
         sender_type: 'customer',
         content_type: contentType,
         content_text: contentText,
+        ...(adId ? {ad_source_id:adId}:{}),
         media_url: mediaUrl,
         // Meta's MIME type for the attachment (migration 039). Was
         // discarded before, which forced the download path to guess an
@@ -1045,7 +1048,7 @@ async function processMessage(
       conversation_id: conversation.id,
       contact_id: contactRecord.id,
       whatsapp_message_id: message.id,
-      ...adSource(message.referral),
+      ...source,
       content_type: contentType,
       text: contentText,
     })

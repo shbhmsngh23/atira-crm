@@ -95,4 +95,31 @@ assert.equal(
   0
 );
 await assert.rejects(db.exec('delete from reply_history'));
+await db.exec(
+  'reset role; grant select on public.messages,public.conversations to authenticated'
+);
+const adMigration = readFileSync(
+  'supabase/migrations/056_ad_attribution.sql',
+  'utf8'
+);
+await db.exec(adMigration);
+await db.exec(adMigration);
+await db.exec(`
+ insert into messages(conversation_id,sender_type,content_text,ad_source_id)
+ select id,'customer','question','12345678901234567890' from conversations where channel='whatsapp';
+ insert into messages(conversation_id,sender_type,content_text,ad_source_id)
+ select id,'customer','question two','12345678901234567890' from conversations where channel='whatsapp';
+ set role authenticated;
+`);
+const ads = async (workspace, days) =>
+  (await db.query('select * from inbox_ad_sources($1,$2)', [workspace, days]))
+    .rows;
+const [ad] = await ads(a, 7);
+assert.equal(ad.ad_id, '12345678901234567890');
+assert.equal(Number(ad.inbound_messages), 2);
+assert.equal(Number(ad.distinct_chats), 1);
+assert.ok(ad.recent_chat);
+assert.deepEqual(await ads(a, 5), []);
+assert.deepEqual(await ads(b, 30), []);
+console.log('Ad reporting passed');
 await db.close();

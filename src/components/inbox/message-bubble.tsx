@@ -269,6 +269,9 @@ export function MessageBubble({
             : "rounded-bl-md bg-muted text-foreground",
         )}
       >
+        {!isAgent && message.ad_source_id && (
+          <p className="mb-1 border-b pb-1 text-xs text-muted-foreground">WhatsApp ad · {message.ad_source_id}</p>
+        )}
         {reply && (
           <ReplyQuote
             authorLabel={reply.authorLabel}

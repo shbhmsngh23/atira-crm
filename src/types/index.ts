@@ -236,6 +236,7 @@ export type ContentType =
 export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
 export interface Message {
+  ad_source_id?: string | null;
   id: string;
   conversation_id: string;
   sender_type: SenderType;

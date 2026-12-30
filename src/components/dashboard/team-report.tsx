@@ -1,4 +1,5 @@
 'use client'
+import { AdSources } from "./ad-sources"
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/backend/client'
 import { teamReport, reportCsv, type ReportMessage } from '@/lib/dashboard/team-report'
@@ -93,5 +94,6 @@ export function TeamReport() {
       <thead><tr className="text-xs text-muted-foreground">{['Operator','Channel','Chats','Replies','Failed','Avg. response'].map(h=><th className="whitespace-nowrap px-2 py-2 font-medium" key={h}>{h}</th>)}</tr></thead>
       <tbody>{report.map((r,i)=><tr className="border-t" key={i}>{[r.operator,r.channel === 'whatsapp' ? 'WhatsApp' : r.channel === 'instagram' ? 'Instagram' : 'Messenger',r.conversations,r.replies,r.failed,r.averageSeconds == null ? '—' : r.averageSeconds < 60 ? r.averageSeconds + 's' : Math.round(r.averageSeconds/60) + 'm'].map((v,n)=><td key={n} className="whitespace-nowrap px-2 py-3">{v}</td>)}</tr>)}</tbody>
     </table></div>}
+    <AdSources days={days} run={run} />
   </section>
 }
