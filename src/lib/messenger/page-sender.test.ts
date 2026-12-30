@@ -33,3 +33,13 @@ it('requests the participant photo explicitly and ignores the Page photo',async(
   expect((await getPageSender('12','34','test')).profile_pic).toBe('https://cdn.fbcdn.net/34')
   expect(fetch.mock.calls[1][0].searchParams.get('fields')).toContain('picture')
 })
+
+it('requests the documented PSID projection without extra fields first',async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce(Response.json({
+    id:'34',first_name:'Casey',last_name:'Q',profile_pic:'https://cdn.fbcdn.net/test'
+  }))
+  vi.stubGlobal('fetch',fetch)
+  expect(await getPageSender('12','34','test')).toMatchObject({name:'Casey Q', profile_pic:'https://cdn.fbcdn.net/test'})
+  expect(fetch.mock.calls[0][0].searchParams.get('fields')).toBe('first_name,last_name,profile_pic')
+  expect(fetch).toHaveBeenCalledTimes(1)
+})

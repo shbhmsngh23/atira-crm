@@ -69,10 +69,11 @@ export async function getMessengerProfile(senderId: string, token: string) {
     return profile
   }
   let user: Profile = {}
-  for (const fields of ['name,first_name,last_name,profile_pic','first_name,last_name,profile_pic','name','first_name,last_name']) {
+  for (const fields of ['first_name,last_name,profile_pic','profile_pic','name','first_name,last_name']) {
     try {
-      user = await read(fields)
-      break
+      const profile = await read(fields)
+      user = { ...user, ...profile }
+      if (user.name || user.first_name || user.last_name || fields === 'first_name,last_name,profile_pic') break
     } catch (error) {
       if (!(error instanceof GraphError)) throw error
       const { status, code, subcode } = error
