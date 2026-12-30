@@ -1,225 +1,297 @@
-"use client";
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Clock3,
+  History,
+  UserRound,
+  Sparkles,
+  Check,
+  UsersRound,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  delays,
+  modeLabel,
+  type Routing,
+  type HistoryRow,
+} from '@/lib/ai/reply-mode';
 
-import { useState, useEffect, useCallback } from "react";
-import { Sparkles, Hand, Undo2, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { toast } from "sonner";
-import { useTranslations } from "next-intl";
-import { useAuth } from "@/hooks/use-auth";
-
-// ------------------------------------------------------------
-// Account AI status is the same for every conversation, so cache it per
-// account and reuse it across thread switches instead of hitting
-// /api/ai/config every time the agent opens a chat.
-//
-// Keyed by accountId (a multi-account user switching workspaces must not
-// see the previous account's status), and only *successful* fetches are
-// cached — a transient failure returns a default without poisoning the
-// cache, so it retries on the next thread open rather than hiding the
-// banner for the whole session.
-// ------------------------------------------------------------
-interface AiAccountStatus {
-  autoReplyOn: boolean;
-}
-const statusCache = new Map<string, AiAccountStatus>();
-
-async function fetchAiAccountStatus(accountId: string): Promise<AiAccountStatus> {
-  const cached = statusCache.get(accountId);
-  if (cached) return cached;
-  try {
-    const res = await fetch("/api/ai/config", { cache: "no-store" });
-    if (!res.ok) return { autoReplyOn: false }; // don't cache a transient failure
-    const j = await res.json();
-    const status = {
-      // AI auto-reply is "live" only when configured, the master switch
-      // is on, and the inbound bot is enabled.
-      autoReplyOn: !!(j?.configured && j?.is_active && j?.auto_reply_enabled),
-    };
-    statusCache.set(accountId, status);
-    return status;
-  } catch {
-    return { autoReplyOn: false }; // don't cache
-  }
-}
-
-interface AiThreadBannerProps {
+type Props = {
   conversationId: string;
-  /** `conversations.ai_autoreply_disabled` — bot paused on this thread. */
-  disabled: boolean;
-  /** `conversations.ai_handoff_summary` — note the bot left on handoff. */
-  handoffSummary?: string | null;
-  /** Current assignee; when a human owns the thread the bot won't run,
-   *  so the "AI active" banner is suppressed. */
-  assignedAgentId?: string | null;
-  /** The acting agent — "Take over" assigns the thread to them. */
-  currentUserId?: string | null;
-  /** Called after a successful toggle so the parent can patch its local
-   *  conversation state (the realtime UPDATE also arrives, but this keeps
-   *  the banner instant). */
-  onChange?: (patch: {
-    ai_autoreply_disabled: boolean;
-    assigned_agent_id?: string | null;
-  }) => void;
-}
-
-/**
- * Inbox banner that surfaces + controls the AI auto-reply bot per
- * conversation:
- *   - bot active here → "AI is replying automatically" + [Take over]
- *   - bot paused here → the handoff note (if any) + [Resume AI]
- * Renders nothing when the account has no auto-reply configured, or when
- * the bot is active but a human already owns the thread (nothing to do).
- */
+  revision?: number;
+  assigned?: string;
+  status: string;
+  currentUserId?: string;
+  names: Record<string, string>;
+  onChange: (row: Routing) => void;
+};
+type Snapshot = { row: Routing; agent: string | null; history: HistoryRow[] };
+const button =
+  'inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 font-medium hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary';
 export function AiThreadBanner({
   conversationId,
-  disabled,
-  handoffSummary,
-  assignedAgentId,
+  revision,
+  assigned,
+  status,
   currentUserId,
+  names,
   onChange,
-}: AiThreadBannerProps) {
-  const t = useTranslations("Inbox.aiBanner");
-  const { accountId } = useAuth();
-  const [autoReplyOn, setAutoReplyOn] = useState<boolean | null>(null);
+}: Props) {
+  const [data, setData] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(false);
-  // Optimistic local mirror of the pause flag so the banner flips
-  // instantly on click; re-seeds whenever the thread (or its server
-  // state via realtime) changes.
-  const [paused, setPaused] = useState(disabled);
-  useEffect(() => setPaused(disabled), [conversationId, disabled]);
-
+  const [failure, setFailure] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [minutes, setMinutes] = useState(0);
+  const [history, setHistory] = useState(false);
+  const pending = useRef(false);
+  const url = '/api/ai/autoreply/' + conversationId;
   useEffect(() => {
-    if (!accountId) return;
-    let alive = true;
-    fetchAiAccountStatus(accountId).then((s) => alive && setAutoReplyOn(s.autoReplyOn));
-    return () => {
-      alive = false;
-    };
-  }, [accountId]);
-
-  const toggle = useCallback(
-    async (paused: boolean) => {
-      setBusy(true);
+    const controller = new AbortController();
+    async function load() {
       try {
-        const res = await fetch(`/api/ai/autoreply/${conversationId}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          // "Take over" also assigns the thread to the acting agent.
-          body: JSON.stringify({ paused, assign_to_me: paused }),
+        const r = await fetch(url, {
+          cache: 'no-store',
+          signal: controller.signal,
         });
-        if (!res.ok) {
-          const j = await res.json().catch(() => ({}));
-          toast.error(j?.error ?? t("updateError"));
-          return;
+        if (!r.ok) throw Error();
+        const next: Snapshot = await r.json();
+        if (!controller.signal.aborted && !pending.current) {
+          setData((prev) =>
+            prev && prev.row.ai_revision > next.row.ai_revision ? prev : next
+          );
+          setFailure(false);
         }
-        setPaused(paused);
-        onChange?.({
-          ai_autoreply_disabled: paused,
-          // Take over assigns to the acting agent; resume releases only
-          // the caller's own assignment. The realtime UPDATE reconciles
-          // the exact value either way.
-          ...(paused
-            ? currentUserId
-              ? { assigned_agent_id: currentUserId }
-              : {}
-            : { assigned_agent_id: null }),
-        });
-        toast.success(paused ? t("tookOver") : t("resumed"));
       } catch {
-        toast.error(t("networkError"));
-      } finally {
-        setBusy(false);
+        if (!controller.signal.aborted) setFailure(true);
       }
-    },
-    [conversationId, currentUserId, onChange, t],
-  );
-
-  // Account has no auto-reply → nothing to show. (Still loading → nothing.)
-  if (!autoReplyOn) return null;
-
-  // Paused here (a human took over, or the model handed off).
-  if (paused) {
+    }
+    void load();
+    window.addEventListener('focus', load);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', load);
+    };
+  }, [url, revision, assigned, status, refresh]);
+  useEffect(() => {
+    if (!data?.row.ai_resume_at) return;
+    const tick = setTimeout(
+      () => setRefresh((n) => n + 1),
+      Math.max(15000, Date.parse(data.row.ai_resume_at) - Date.now() + 1000)
+    );
+    return () => clearTimeout(tick);
+  }, [data, refresh]);
+  async function change(action: string, duration = 0) {
+    if (!data || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          revision: data.row.ai_revision,
+          minutes: duration,
+        }),
+      });
+      const result = await r.json();
+      if (!r.ok) throw Error(result.error || 'Could not update conversation');
+      setData({ ...data, row: result.row });
+      onChange(result.row);
+      setMinutes(0);
+      toast.success(modeLabel(result.row, data.agent));
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : 'Unable to change reply mode'
+      );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+      setRefresh((n) => n + 1);
+    }
+  }
+  if (failure)
     return (
-      <Banner tone="muted">
-        <div className="min-w-0 flex-1">
-          <p className="font-medium text-foreground">{t("pausedTitle")}</p>
-          {handoffSummary && (
-            <p className="truncate text-muted-foreground" title={handoffSummary}>
-              {handoffSummary}
+      <button
+        className="border-b p-2 text-xs"
+        onClick={() => setRefresh((n) => n + 1)}
+      >
+        Reply controls unavailable · Retry
+      </button>
+    );
+  if (!data)
+    return (
+      <div className="text-muted-foreground border-b p-2 text-xs">
+        Loading reply controls…
+      </div>
+    );
+  const { row, agent } = data;
+  const human = !!row.assigned_agent_id || row.ai_autoreply_disabled;
+  const mine = row.assigned_agent_id === currentUserId;
+  const closed = row.status === 'closed';
+  const owner = row.assigned_agent_id;
+  const label = (id: string | null) =>
+    id ? (id === currentUserId ? 'You' : names[id] || 'Teammate') : 'System';
+  return (
+    <section
+      aria-label="Reply mode"
+      className="bg-card border-y px-3 py-2 text-xs"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 basis-36">
+          <div role="status" className="flex items-center gap-1.5 font-medium">
+            <span
+              className={
+                'size-2 shrink-0 rounded-full ' +
+                (closed
+                  ? 'bg-slate-400'
+                  : owner
+                    ? 'bg-blue-500'
+                    : human
+                      ? 'bg-amber-500'
+                      : agent
+                        ? 'bg-emerald-500'
+                        : 'bg-slate-400')
+              }
+            />
+            <span className="truncate">
+              {modeLabel(row, agent)}
+              {owner && !closed ? ' · ' + label(owner) : ''}
+            </span>
+          </div>
+          {row.ai_resume_at && (
+            <p className="text-muted-foreground mt-1">
+              Auto-resume around{' '}
+              {new Date(row.ai_resume_at).toLocaleString(undefined, {
+                hour: 'numeric',
+                minute: '2-digit',
+                month: 'short',
+                day: 'numeric',
+              })}
             </p>
           )}
         </div>
-        <BannerButton onClick={() => toggle(false)} busy={busy} icon={Undo2}>
-          {t("resume")}
-        </BannerButton>
-      </Banner>
-    );
-  }
-
-  // Active, but a human already owns it → the bot won't fire; no banner.
-  if (assignedAgentId) return null;
-
-  // Active on this thread.
-  return (
-    <Banner tone="primary">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <Sparkles className="h-3.5 w-3.5 flex-shrink-0 text-primary" />
-        <span className="truncate font-medium text-foreground">
-          {t("activeText")}
-        </span>
+        <button
+          aria-label="Handover history"
+          aria-expanded={history}
+          className={button}
+          onClick={() => setHistory(!history)}
+        >
+          <History size={14} /> History
+        </button>
+        <fieldset
+          disabled={busy}
+          className="flex w-full min-w-0 flex-wrap items-center gap-1"
+        >
+          {!closed && (
+            <>
+              <div className="bg-card inline-flex rounded-lg border p-0.5">
+                <button
+                  className={
+                    button +
+                    ' aria-pressed:bg-primary aria-pressed:text-primary-foreground'
+                  }
+                  aria-pressed={!!agent && !human}
+                  disabled={!agent || !human}
+                  title={
+                    agent
+                      ? 'Release assignment and resume on the next message'
+                      : 'Enable an agent for this channel in AI Agents'
+                  }
+                  onClick={() => change('ai')}
+                >
+                  <Sparkles size={14} />
+                  AI
+                </button>
+                <button
+                  className={
+                    button + ' aria-pressed:bg-blue-600 aria-pressed:text-white'
+                  }
+                  aria-pressed={!!owner}
+                  disabled={mine && row.ai_autoreply_disabled}
+                  onClick={() => change('human', minutes)}
+                >
+                  <UserRound size={14} />
+                  {mine ? 'Human' : owner ? 'Take over' : 'Human'}
+                </button>
+              </div>
+              {agent && !(mine && row.ai_resume_at) && (
+                <label className="flex items-center gap-1">
+                  <Clock3 size={13} />
+                  <select
+                    className="bg-card max-w-32 rounded border py-1"
+                    aria-label="Resume AI after takeover"
+                    value={minutes}
+                    onChange={(e) => setMinutes(Number(e.target.value))}
+                  >
+                    {delays.map((n) => (
+                      <option key={n} value={n}>
+                        {n === 0
+                          ? 'Until resumed'
+                          : n < 60
+                            ? n + ' min'
+                            : n / 60 + ' hr'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {agent && mine && (minutes > 0 || row.ai_resume_at) && (
+                <button
+                  className={button}
+                  onClick={() => change('human', minutes)}
+                >
+                  {minutes ? 'Set timer' : 'Cancel timer'}
+                </button>
+              )}
+              <button
+                className={button + ' ml-auto'}
+                disabled={human && !owner}
+                onClick={() => change('queue')}
+              >
+                <UsersRound size={14} />
+                Queue
+              </button>
+            </>
+          )}
+          <button
+            className={button}
+            onClick={() => change(closed ? 'reopen' : 'resolve')}
+          >
+            <Check size={14} />
+            {closed ? 'Reopen' : 'Resolve'}
+          </button>
+        </fieldset>
       </div>
-      <BannerButton onClick={() => toggle(true)} busy={busy} icon={Hand}>
-        {t("takeOver")}
-      </BannerButton>
-    </Banner>
-  );
-}
-
-function Banner({
-  tone,
-  children,
-}: {
-  tone: "primary" | "muted";
-  children: React.ReactNode;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex items-center gap-3 border-b px-3 py-2 text-xs sm:px-4",
-        tone === "primary"
-          ? "border-primary/20 bg-primary/5"
-          : "border-border bg-muted/40",
+      {!closed && row.ai_handoff_summary && (
+        <p
+          className="text-muted-foreground mt-1 line-clamp-2"
+          title={row.ai_handoff_summary}
+        >
+          {row.ai_handoff_summary}
+        </p>
       )}
-    >
-      {children}
-    </div>
-  );
-}
-
-function BannerButton({
-  onClick,
-  busy,
-  icon: Icon,
-  children,
-}: {
-  onClick: () => void;
-  busy: boolean;
-  icon: typeof Hand;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={busy}
-      className="inline-flex flex-shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60"
-    >
-      {busy ? (
-        <Loader2 className="h-3 w-3 animate-spin" />
-      ) : (
-        <Icon className="h-3 w-3" />
+      {!agent && !closed && (
+        <p className="text-muted-foreground mt-1">
+          No active auto-reply agent for this channel.
+        </p>
       )}
-      {children}
-    </button>
+      {history && (
+        <div className="mt-2 max-h-36 overflow-auto border-t py-1">
+          <strong>Recent handovers</strong>
+          {!data.history.length && <p>No changes recorded yet.</p>}
+          {data.history.map((e, i) => (
+            <p key={i} className="py-1">
+              {new Date(e.created_at).toLocaleString()} · {label(e.actor_id)} →{' '}
+              {e.mode}
+              {e.assigned_to ? ' · ' + label(e.assigned_to) : ''}
+              {e.resume_at
+                ? ' · until ' + new Date(e.resume_at).toLocaleString()
+                : ''}
+            </p>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

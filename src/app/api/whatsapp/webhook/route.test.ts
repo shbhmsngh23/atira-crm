@@ -79,6 +79,7 @@ vi.mock('@/lib/backend/db-types', () => ({
         case 'conversations':
           // findOrCreateConversation: select().eq().eq().order().limit()
           const conversationQuery = {
+            maybeSingle: async () => ({ data:h.state.conversation, error:null }),
             eq: () => conversationQuery,
             order: () => ({
               limit: () => Promise.resolve({ data: [h.state.conversation], error: null }),

@@ -70,6 +70,7 @@ interface MessageThreadProps {
   onNewMessage: (message: Message) => void;
   onUpdateMessage: (id: string, updates: Partial<Message>) => void;
   onStatusChange: (conversationId: string, status: ConversationStatus) => void;
+  onRoutingChange: (id:string,row:Partial<Conversation>)=>void;
   onAssignChange: (
     conversationId: string,
     assignedAgentId: string | null,
@@ -158,6 +159,7 @@ export function MessageThread({
   onNewMessage,
   onUpdateMessage,
   onStatusChange,
+  onRoutingChange,
   onAssignChange,
   onBack,
   resyncToken = 0,
@@ -169,7 +171,7 @@ export function MessageThread({
   const tTimer = useTranslations("Inbox.sessionTimer");
   const tQuote = useTranslations("Inbox.replyQuote");
 
-  const { user } = useAuth();
+  const { user, isViewer } = useAuth();
   const { getPresence, getRow, now } = usePresence();
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1169,22 +1171,18 @@ export function MessageThread({
         )}
       </div>
 
-      {/* AI auto-reply banner — take over an active bot, or resume it
-          after a handoff. Renders nothing unless the account has
-          auto-reply configured. */}
-      <AiThreadBanner
+      {!isViewer && <AiThreadBanner
+        key={conversation.id}
         conversationId={conversation.id}
-        disabled={conversation.ai_autoreply_disabled ?? false}
-        handoffSummary={conversation.ai_handoff_summary}
-        assignedAgentId={assignedAgentId}
+        revision={conversation.ai_revision}
+        assigned={assignedAgentId ?? undefined}
+        status={conversation.status}
+        names={Object.fromEntries(profiles.map(p=>[p.user_id,p.full_name || "Teammate"]))}
         currentUserId={user?.id}
-        onChange={(patch) => {
-          if ("assigned_agent_id" in patch) {
-            onAssignChange(conversation.id, patch.assigned_agent_id ?? null);
-          }
-        }}
-      />
+        onChange={row=>onRoutingChange(conversation.id,{...row,assigned_agent_id:row.assigned_agent_id ?? undefined})}
+      />}
 
+      {conversation.status === 'closed' ? <p className="border-t p-4 text-center text-sm text-muted-foreground">Resolved · Reopen to reply, or wait for a new customer message.</p> : <>
       {extended && lastCustomer && (
         <label className="flex items-center gap-2 border-t bg-muted p-3 text-sm">
           <input type="checkbox" checked={confirmed} onChange={e => setConfirmedInbound(e.target.checked ? lastCustomer.id : null)} />
@@ -1205,6 +1203,7 @@ export function MessageThread({
         onClearReply={() => setReplyTo(null)}
       />
 
+      </>}
       <TemplatePicker
         open={templateModalOpen}
         onOpenChange={setTemplateModalOpen}

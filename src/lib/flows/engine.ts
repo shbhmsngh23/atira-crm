@@ -483,6 +483,8 @@ async function executeHandoff(
 ): Promise<void> {
   const cfg = node.config as { assign_to?: string; note?: string };
   const convUpdate: Record<string, unknown> = {
+    ai_autoreply_disabled: true,
+    ai_handoff_summary: cfg.note || "Flow requested a human reply.",
     status: "pending",
     updated_at: new Date().toISOString(),
   };
@@ -1130,7 +1132,7 @@ async function handleReplyForActiveRun(
     if (run.conversation_id) {
       await db
         .from("conversations")
-        .update({ status: "pending", updated_at: new Date().toISOString() })
+        .update({ status: "pending", ai_autoreply_disabled: true, ai_handoff_summary: "Flow needs human assistance.", updated_at: new Date().toISOString() })
         .eq("id", run.conversation_id);
     }
     await logEvent(db, run.id, "handoff", run.current_node_key, {

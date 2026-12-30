@@ -929,7 +929,12 @@ async function processMessage(
   // no active flows take the runner's early-exit "no_match" path
   // basically for free (one indexed SELECT for the active run).
   // ============================================================
-  const flowResult = !entitlements.flows
+  // The inbound trigger may have paused this conversation on this very message.
+  const { data: routing } = await supabaseAdmin().from('conversations')
+    .select('assigned_agent_id,ai_autoreply_disabled,status').eq('id', conversation.id)
+    .eq('account_id', accountId).maybeSingle()
+  const manual = !routing || routing.assigned_agent_id || routing.ai_autoreply_disabled || routing.status === 'closed'
+  const flowResult = manual || !entitlements.flows
     ? { consumed: false }
     : await dispatchInboundToFlows({
         accountId,
@@ -968,7 +973,7 @@ async function processMessage(
   )[] = []
   // Content-level triggers are suppressed when a flow consumed the
   // message — see the comment block above.
-  if (!flowConsumed) {
+  if (!manual && !flowConsumed) {
     automationTriggers.push('new_message_received', 'keyword_match')
     // Interactive tap → fire the interactive_reply trigger too (only
     // meaningful when a button/list reply actually arrived). Enables
@@ -1014,7 +1019,7 @@ async function processMessage(
   // the account has enabled it. Awaited inside `after()` (same reason as
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
-  if (entitlements.ai && !flowConsumed && !interactiveReplyId && inboundText.trim()) {
+  if (!manual && entitlements.ai && !flowConsumed && !interactiveReplyId && inboundText.trim()) {
     await dispatchInboundToAiReply({
       accountId,
       conversationId: conversation.id,

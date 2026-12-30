@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   generateReply: vi.fn(),
   engineSendText: vi.fn(),
   sendInstagramText: vi.fn(),
+  sendMessengerText: vi.fn(),
   loadAccountMetaCredentials: vi.fn(),
   sendTypingIndicator: vi.fn(),
   state: {
@@ -28,6 +29,7 @@ vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,
 }))
+vi.mock('@/lib/messenger/send',()=>({sendMessengerText:h.sendMessengerText}))
 vi.mock('@/lib/instagram/send', () => ({ sendInstagramText: h.sendInstagramText }))
 vi.mock('@/lib/whatsapp/meta-api', () => ({
   sendTypingIndicator: h.sendTypingIndicator,
@@ -56,7 +58,7 @@ vi.mock('./admin-client', () => ({
         }),
         update: (payload: Record<string, unknown>) => {
           h.state.updatePayload = payload
-          return { eq: () => Promise.resolve({ error: null }) }
+          return { eq: () => ({eq:()=>Promise.resolve({error:null})}) }
         },
       }
     },
@@ -94,6 +96,7 @@ function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
 
 beforeEach(() => {
   h.state.conv = {
+    account_id:'acct-1',ai_revision:0,
     assigned_agent_id: null,
     ai_autoreply_disabled: false,
     ai_reply_count: 0,
@@ -120,8 +123,8 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     await dispatchInboundToAiReply(ARGS)
     expect(h.state.rpcCalls).toEqual([
       {
-        name: 'claim_ai_reply_slot',
-        args: { conversation_id: 'conv-1', max_replies: 3 },
+        name: 'claim_routed_ai_reply',
+        args: { conversation_id: 'conv-1', max_replies: 3, expected_revision:0 },
       },
     ])
     expect(h.engineSendText).toHaveBeenCalledWith(
@@ -180,6 +183,7 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
 
   it('skips when a human agent is assigned', async () => {
     h.state.conv = {
+    account_id:'acct-1',ai_revision:0,
       assigned_agent_id: 'agent-9',
       ai_autoreply_disabled: false,
       ai_reply_count: 0,
@@ -191,6 +195,7 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
 
   it('skips when auto-reply was disabled on this conversation', async () => {
     h.state.conv = {
+    account_id:'acct-1',ai_revision:0,
       assigned_agent_id: null,
       ai_autoreply_disabled: true,
       ai_reply_count: 0,
@@ -201,6 +206,7 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
 
   it('skips when the per-conversation cap is reached', async () => {
     h.state.conv = {
+    account_id:'acct-1',ai_revision:0,
       assigned_agent_id: null,
       ai_autoreply_disabled: false,
       ai_reply_count: 3,
@@ -304,5 +310,22 @@ describe('dispatchInboundToAiReply — handoff', () => {
       ai_autoreply_disabled: true,
       assigned_agent_id: 'agent-7',
     })
+  })
+})
+
+describe.each(['whatsapp','messenger','instagram'] as const)('handover on %s',channel=>{
+  it('suppresses a generated reply when a human takes over during generation',async()=>{
+    h.generateReply.mockImplementationOnce(async()=>{
+      h.state.conv={...h.state.conv,ai_revision:1,assigned_agent_id:'agent'}
+      return {text:'late',handoff:false}
+    })
+    await dispatchInboundToAiReply({...ARGS,channel})
+    expect(h.generateReply).toHaveBeenCalledOnce()
+    for(const send of [h.engineSendText,h.sendInstagramText,h.sendMessengerText])expect(send).not.toHaveBeenCalled()
+  })
+  it.each([{status:'closed'},{account_id:'other'},{ai_autoreply_disabled:true},{assigned_agent_id:'a'}])('does not generate for %o',async patch=>{
+    h.state.conv={...h.state.conv,...patch}
+    await dispatchInboundToAiReply({...ARGS,channel})
+    expect(h.generateReply).not.toHaveBeenCalled()
   })
 })

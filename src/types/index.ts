@@ -193,6 +193,8 @@ export interface Conversation {
    *  - `ai_handoff_summary` — short internal note the bot wrote when it
    *    handed off, shown to whoever takes the thread over.
    */
+  ai_revision?: number;
+  ai_resume_at?: string | null;
   ai_autoreply_disabled?: boolean;
   ai_reply_count?: number;
   ai_handoff_summary?: string | null;
@@ -202,7 +204,7 @@ export interface Conversation {
 // Notifications (migration 027)
 // ============================================================
 
-export type NotificationType = 'conversation_assigned';
+export type NotificationType = 'conversation_assigned' | 'human_requested';
 
 export interface Notification {
   id: string;

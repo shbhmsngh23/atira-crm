@@ -33,6 +33,12 @@ export async function GET(request: Request) {
   }
 
   const admin = supabaseAdmin()
+  // Release only explicitly timed takeovers. No message is sent on expiry.
+  const { error: timerError } = await admin.from('conversations')
+    .update({ ai_resume_at:null, assigned_agent_id:null, ai_autoreply_disabled:false, ai_reply_count:0 })
+    .eq('ai_autoreply_disabled',true).is('ai_handoff_summary',null)
+    .neq('status','closed').lte('ai_resume_at',new Date().toISOString())
+  if(timerError)console.error('[routing] timer update failed',timerError.code)
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')

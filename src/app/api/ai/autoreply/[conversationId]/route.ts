@@ -1,105 +1,121 @@
-import { NextResponse } from 'next/server'
-import { requireRole, toErrorResponse } from '@/lib/auth/account'
-import { requireFeature } from '@/lib/billing/server'
-import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
+import { NextRequest } from 'next/server';
+import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { requireFeature } from '@/lib/billing/server';
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  RATE_LIMITS,
+} from '@/lib/rate-limit';
+import { isAllowedAppOrigin } from '@/lib/backend/origin';
+import { loadAiAgentForChannel } from '@/lib/ai/config';
+import { supabaseAdmin } from '@/lib/ai/admin-client';
+import { transition } from '@/lib/ai/reply-mode';
 
-type Params = { params: Promise<{ conversationId: string }> }
-
-/**
- * POST /api/ai/autoreply/[conversationId]  (agent+)
- *
- * Toggle the AI auto-reply bot for one conversation from the inbox — the
- * "Take over" / "Resume AI" banner.
- *
- * Body: { paused: boolean, assign_to_me?: boolean }
- *   - paused: true  → pause the bot here (a human is taking over). When
- *                     `assign_to_me` is set, also assign the thread to the
- *                     caller (the usual "Take over" flow). Assignment
- *                     fires the `on_conversation_assigned` trigger.
- *   - paused: false → hand the thread back to the bot: clear the pause,
- *                     reset the per-conversation reply count so it gets
- *                     fresh slots, and clear the handoff note. If the
- *                     caller currently owns the thread, unassign it too so
- *                     the bot isn't blocked by the "human owns this" gate.
- *
- * Writes go through the RLS-scoped SSR client, so a conversation outside
- * the caller's account simply isn't found (404).
- */
-export async function POST(request: Request, { params }: Params) {
+type Params = { params: Promise<{ conversationId: string }> };
+const columns =
+  'channel,status,assigned_agent_id,ai_revision,ai_resume_at,ai_autoreply_disabled,ai_handoff_summary';
+async function handle(
+  request: NextRequest,
+  { params }: Params,
+  write: boolean
+) {
   try {
-    const { supabase, accountId, userId } = await requireRole('agent')
-    await requireFeature({ supabase, accountId }, 'ai')
-
-    // Reuse the send bucket: this is a cheap per-user inbox action and
-    // toggling it in a tight loop has no legitimate use.
-    const limit = await checkRateLimit(`ai-takeover:${userId}`, RATE_LIMITS.send)
-    if (!limit.success) return rateLimitResponse(limit)
-
-    const { conversationId } = await params
-    const body = await request.json().catch(() => null)
-    if (!body || typeof body.paused !== 'boolean') {
-      return NextResponse.json(
-        { error: 'paused (boolean) is required' },
-        { status: 400 },
-      )
-    }
-    const paused = body.paused as boolean
-    const assignToMe = body.assign_to_me === true
-
-    // Confirm the conversation is in the caller's account before writing.
-    const { data: conv, error: convErr } = await supabase
+    if (write && !isAllowedAppOrigin(request))
+      return Response.json({ error: 'Invalid origin' }, { status: 403 });
+    const ctx = await requireRole('agent');
+    const { supabase, accountId, userId } = ctx;
+    const { conversationId: id } = await params;
+    const { data: row, error } = await supabase
       .from('conversations')
-      .select('id')
-      .eq('id', conversationId)
+      .select(columns)
+      .eq('id', id)
       .eq('account_id', accountId)
-      .maybeSingle()
-    if (convErr) {
-      console.error('[ai/autoreply] conversation lookup error:', convErr)
-      return NextResponse.json(
-        { error: 'Failed to load conversation' },
-        { status: 500 },
-      )
+      .maybeSingle();
+    if (error) throw error;
+    if (!row)
+      return Response.json(
+        { error: 'Conversation not found' },
+        { status: 404 }
+      );
+    const agent = async () => {
+      await requireFeature(ctx, 'ai');
+      const config = await loadAiAgentForChannel(
+        supabaseAdmin(),
+        accountId,
+        row.channel
+      );
+      return config?.autoReplyEnabled && config.isActive
+        ? config.agentName || 'Assistant'
+        : null;
+    };
+    if (!write) {
+      const { data: history, error: err } = await supabase
+        .from('reply_history')
+        .select('mode,actor_id,assigned_to,created_at,resume_at')
+        .eq('account_id', accountId)
+        .eq('conversation_id', id)
+        .order('id', { ascending: false })
+        .limit(25);
+      if (err) throw err;
+      return Response.json(
+        { row, history, agent: await agent().catch(() => null) },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
     }
-    if (!conv) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
-    }
-
-    const update: Record<string, unknown> = { ai_autoreply_disabled: paused }
-
-    if (paused) {
-      if (assignToMe) update.assigned_agent_id = userId
-    } else {
-      // Resuming hands the thread *back to the bot*. Clear the pause and
-      // the handoff note, and — crucially — release ANY assignment, not
-      // just the caller's own: the auto-reply eligibility gate stands
-      // down whenever a human is assigned, so leaving a stale assignee
-      // (e.g. the agent a prior handoff routed to) would silently keep
-      // the bot muted and make "Resume AI" a no-op. This is the explicit
-      // choice to let the bot own the thread again.
-      update.assigned_agent_id = null
-      // Give the bot a fresh reply budget on this thread. This is a
-      // deliberate, manual, rate-limited action (not automatable), so it
-      // can't be used to bypass the per-conversation cap at scale — it's
-      // a human choosing to re-engage the assistant.
-      update.ai_reply_count = 0
-      update.ai_handoff_summary = null
-    }
-
-    const { error: upErr } = await supabase
+    const limit = await checkRateLimit(
+      'ai-takeover:' + userId,
+      RATE_LIMITS.send
+    );
+    if (!limit.success) return rateLimitResponse(limit);
+    const body = await request.json().catch(() => null);
+    const action =
+      body?.action ??
+      (body?.paused === true
+        ? body.assign_to_me
+          ? 'human'
+          : 'queue'
+        : body?.paused === false
+          ? 'ai'
+          : '');
+    const minutes = body?.minutes ?? 0;
+    const patch = transition(action, minutes, userId, Date.now());
+    if (!patch)
+      return Response.json(
+        { error: 'Invalid reply mode or duration' },
+        { status: 400 }
+      );
+    const conflict = () =>
+      Response.json(
+        {
+          error:
+            'Another teammate changed the conversation. Check its latest state.',
+        },
+        { status: 409 }
+      );
+    if (body.action && body.revision !== row.ai_revision) return conflict();
+    if ((action === 'ai' || minutes) && !(await agent()))
+      return Response.json(
+        { error: 'Enable an AI agent for this channel first.' },
+        { status: 409 }
+      );
+    const { data: updated, error: failure } = await supabase
       .from('conversations')
-      .update(update)
-      .eq('id', conversationId)
+      .update(patch)
       .eq('account_id', accountId)
-    if (upErr) {
-      console.error('[ai/autoreply] update error:', upErr)
-      return NextResponse.json(
-        { error: 'Failed to update conversation' },
-        { status: 500 },
-      )
-    }
-
-    return NextResponse.json({ success: true, paused })
-  } catch (err) {
-    return toErrorResponse(err)
+      .eq('id', id)
+      .eq('ai_revision', row.ai_revision)
+      .select(columns)
+      .maybeSingle();
+    if (failure) throw failure;
+    if (!updated) return conflict();
+    return Response.json({
+      success: true,
+      row: updated,
+      paused: updated.ai_autoreply_disabled,
+    });
+  } catch (e) {
+    return toErrorResponse(e);
   }
 }
+export const GET = (r: NextRequest, p: Params) => handle(r, p, false);
+export const POST = (r: NextRequest, p: Params) => handle(r, p, true);

@@ -3,9 +3,11 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/backend/client'
 import { teamReport, reportCsv, type ReportMessage } from '@/lib/dashboard/team-report'
 import { Button } from '@/components/ui/button'
+import { handovers } from '@/lib/dashboard/handovers'
 import { Download } from 'lucide-react'
 
 export function TeamReport() {
+  const [routing,setRouting]=useState<ReturnType<typeof handovers>|null>(null)
   const [days, setDays] = useState(7)
   const [run, setRun] = useState(0)
   const [report, setReport] = useState<ReturnType<typeof teamReport> | null>(null)
@@ -40,8 +42,27 @@ export function TeamReport() {
     return () => { live = false }
   }, [days,run])
 
+  useEffect(()=>{
+    let live=true
+    const db=createClient()
+    const until=Date.now()
+    const load=async()=>{
+      const rows:{conversation_id:string;mode:string;created_at:string}[]=[]
+      while(live){
+        const {data,error}=await db.from('reply_history').select('conversation_id,mode,created_at,id')
+          .gte('created_at',new Date(until-days*86400000).toISOString()).lt('created_at',new Date(until).toISOString())
+          .order('created_at').order('id').range(rows.length,rows.length+499)
+        if(error||!data||rows.length+data.length>20000)return
+        rows.push(...data)
+        if(data.length<500)break
+      }
+      if(live&&rows.length)setRouting(handovers(rows))
+    }
+    void load().catch(()=>{})
+    return ()=>{live=false}
+  },[days,run])
   const reload = (next: number) => {
-    setReport(null); setError(false); setLimited(false); setDays(next); setRun(n=>n+1)
+    setRouting(null); setReport(null); setError(false); setLimited(false); setDays(next); setRun(n=>n+1)
   }
   function download() {
     if (!report) return
@@ -63,6 +84,10 @@ export function TeamReport() {
       </div>
     </div>
     <p className="mt-1 text-xs text-muted-foreground">Response time runs from the first unanswered customer message to the next successful reply in this period. {limited && 'Showing the latest 20,000 messages.'}</p>
+    {routing&&<div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Handover activity">
+      {Object.entries({'Queued for a human':routing.requests,'Picked up from queue':routing.assigned,'Median pickup':routing.medianMinutes===null?'—':routing.medianMinutes+' min','Resolutions':routing.resolutions}).map(([label,value])=><div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value}</p></div>)}
+      <p className="col-span-full text-xs text-muted-foreground">Counts transitions in this period. Pickup times include only requests queued and assigned during the period.</p>
+    </div>}
     {error ? <Button variant="link" onClick={()=>reload(days)}>Report unavailable. Retry</Button> : !report ? <p role="status" className="mt-4 text-sm">Loading replies…</p> : !report.length ? <p className="mt-4 text-sm text-muted-foreground">No replies for this period.</p> :
     <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm tabular-nums">
       <thead><tr className="text-xs text-muted-foreground">{['Operator','Channel','Chats','Replies','Failed','Avg. response'].map(h=><th className="whitespace-nowrap px-2 py-2 font-medium" key={h}>{h}</th>)}</tr></thead>

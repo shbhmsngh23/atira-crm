@@ -72,6 +72,21 @@ const flows = [],
       const send = (json) => r.fulfill({ json });
       const method = req.method();
       const data = req.postData() ? JSON.parse(req.postData()) : {};
+      if (path==='/api/ai/draft') {
+        if(data.language==='Hindi'&&data.text==='Test reply')return send({draft:'जवाब'})
+        return send({draft:'Test reply'})
+      }
+      if (path.startsWith('/api/ai/autoreply/')) {
+        const row=db.conversations.find(c=>path.endsWith(c.id))
+        if (!row) return r.fulfill({status:404,json:{}})
+        if (method==='GET')return send({row,agent:'Ava',history:[]})
+        assert.equal(data.revision,row.ai_revision)
+        const take=data.action==='human'
+        Object.assign(row,{ai_revision:row.ai_revision+1,status:data.action==='resolve'?'closed':'open',
+          assigned_agent_id:take?id:null,ai_autoreply_disabled:take||data.action==='queue',
+          ai_resume_at:take&&data.minutes?new Date(Date.now()+60000*data.minutes).toISOString():null})
+        return send({row})
+      }
       if (path === '/api/admin/me') return send({ isPlatformAdmin: true });
       if (path === '/api/admin/accounts') return send({ accounts: [], total: 0, plans: [], pageSize: 25 });
       if (path === '/api/admin/subscription-plans') return send({ plans: [], mode: 'disabled' });
@@ -439,6 +454,47 @@ const flows = [],
       await click('Continue to inbox');
       await p.getByText('Your workspace inbox').waitFor();
     });
+    for (const channel of ['whatsapp','instagram','messenger']) await exercise('reply controls '+channel,async()=>{
+      db.whatsapp_config=[{account_id,status:'connected'}]
+      const contact={...db.contacts[0],name:'Mira'}
+      const conversation_id=randomUUID(),at=new Date().toISOString()
+      db.conversations=[{id:conversation_id,account_id,contact_id:contact.id,contact,channel,user_id:id,unread_count:0,status:'open',last_message_text:'Support test',created_at:at,updated_at:at,last_message_at:at,ai_revision:0,ai_autoreply_disabled:false}]
+      db.messages=[{id:randomUUID(),conversation_id,content_type:'text',content_text:'Support test',sender_type:'customer',created_at:at,status:'delivered'}]
+      await go('/inbox?c='+conversation_id)
+      const region=p.getByRole('region',{name:'Reply mode'})
+      const action=name=>region.getByRole('button',{name,exact:true}).click()
+      await region.getByText('AI agent · Ava').waitFor()
+      await region.getByLabel('Resume AI after takeover').selectOption('15')
+      await action('Human')
+      await region.getByText(/Auto-resume around/).waitFor()
+      await p.getByTitle('Draft a reply with AI').click()
+      await p.locator('textarea').filter({visible:true}).first().waitFor()
+      await p.waitForFunction(()=>Array.from(document.querySelectorAll('textarea')).some(el=>el.value==='Test reply'))
+      if(process.env.ATIRA_QA_PREVIEW && channel==='whatsapp'){
+        await p.locator('[data-sonner-toast]').first().waitFor({state:'hidden',timeout:10000})
+        await p.screenshot({path:process.env.ATIRA_QA_PREVIEW})
+      }
+      await action('Cancel timer')
+      await region.getByLabel('Resume AI after takeover').waitFor()
+      await p.getByTitle('More',{exact:true}).click()
+      await p.getByText('Translate draft',{exact:true}).click()
+      await p.getByLabel('Translate draft into').selectOption('Hindi')
+      await p.waitForFunction(()=>Array.from(document.querySelectorAll('textarea')).some(el=>el.value==='जवाब'))
+      assert.equal(db.messages.length,1)
+      await action('Queue')
+      await region.getByText('Awaiting human').waitFor()
+      await action('AI')
+      await region.getByText('AI agent · Ava').waitFor()
+      await action('Resolve')
+      await action('Reopen')
+      await action('Handover history')
+      await region.getByText('Recent handovers').waitFor()
+      if(channel==='instagram'){
+        await p.setViewportSize({width:390,height:844})
+        assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true)
+        await p.setViewportSize({width:1380,height:900})
+      }
+    })
     await exercise('billing sections', async () => {
       await go('/settings?tab=billing');
       await click('AI wallet');

@@ -77,7 +77,7 @@ export async function dispatchInboundToAiReply(
       ? await sandboxReply(db, accountId, args.testCandidate.phone, args.testCandidate.text,
         channel === 'whatsapp' ? undefined : { channel, conversationId, sender: args.testCandidate.sender ?? '' }) : null
     const config = active ?? test?.config
-    if (!config || !config.autoReplyEnabled) return
+    if (!config || !config.isActive || !config.autoReplyEnabled) return
 
     // Deterministic, user-configured responders win over the LLM — the
     // caller already excludes messages a Flow consumed. Message-level
@@ -100,10 +100,10 @@ export async function dispatchInboundToAiReply(
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
-      .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count')
+      .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count, status, ai_revision, account_id')
       .eq('id', conversationId)
       .maybeSingle()
-    if (convErr || !conv) return
+    if (convErr || !conv || conv.status === 'closed' || conv.account_id !== accountId) return
     if (conv.assigned_agent_id) return // a human owns this thread
     if (conv.ai_autoreply_disabled) return // handed off / turned off here
     // Cheap early-out; the authoritative cap check is the atomic claim
@@ -184,7 +184,7 @@ export async function dispatchInboundToAiReply(
         if (config.handoffAgentId && !conv.assigned_agent_id) {
           update.assigned_agent_id = config.handoffAgentId
         }
-        await db.from('conversations').update(update).eq('id', conversationId)
+        await db.from('conversations').update(update).eq('id', conversationId).eq('ai_revision',conv.ai_revision)
         return
       }
     }
@@ -228,7 +228,7 @@ export async function dispatchInboundToAiReply(
           ai_handoff_summary: 'AI auto-reply paused because the available credit balance could not cover this reply. Add credits or assign a human agent.',
         }
         if (config.handoffAgentId && !conv.assigned_agent_id) update.assigned_agent_id = config.handoffAgentId
-        await db.from('conversations').update(update).eq('id', conversationId)
+        await db.from('conversations').update(update).eq('id', conversationId).eq('ai_revision',conv.ai_revision)
         return
       }
       creditReservationId = null
@@ -266,7 +266,7 @@ export async function dispatchInboundToAiReply(
       if (config.handoffAgentId && !conv.assigned_agent_id) {
         update.assigned_agent_id = config.handoffAgentId
       }
-      await db.from('conversations').update(update).eq('id', conversationId)
+      await db.from('conversations').update(update).eq('id', conversationId).eq('ai_revision',conv.ai_revision)
       return
     }
 
@@ -276,21 +276,28 @@ export async function dispatchInboundToAiReply(
     // skip the send. (We consume a slot slightly before the send lands —
     // fail-safe: under-reply rather than over-reply.)
     const { data: claimed, error: claimErr } = await db.rpc(
-      'claim_ai_reply_slot',
+      'claim_routed_ai_reply',
       {
         conversation_id: conversationId,
         max_replies: config.autoReplyMaxPerConversation,
+        expected_revision: conv.ai_revision,
       },
     )
     if (claimErr) {
       // A real error here (vs. losing the cap race) is almost always a
-      // deploy issue — e.g. `claim_ai_reply_slot` not EXECUTE-able by the
+      // deploy issue — e.g. `claim_routed_ai_reply` not EXECUTE-able by the
       // service role, or the migration not applied. Log it loudly: a
       // silent return makes "auto-reply never fires" undiagnosable.
-      console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
+      console.error('[ai auto-reply] claim_routed_ai_reply failed:', claimErr)
       return
     }
-    if (claimed !== true) return // lost the per-conversation cap race
+    if (claimed !== true) return
+    // A takeover, reassignment or resolution while the model ran invalidates this draft.
+    const {data: latest,error: changed}=await db.from('conversations')
+      .select('status,assigned_agent_id,ai_autoreply_disabled,ai_revision')
+      .eq('id',conversationId).maybeSingle()
+    if (changed || !latest || latest.status==='closed' || latest.assigned_agent_id ||
+        latest.ai_autoreply_disabled || latest.ai_revision!==conv.ai_revision) return
 
     if (channel === 'instagram') {
       await sendInstagramText(

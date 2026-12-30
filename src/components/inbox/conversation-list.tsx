@@ -165,7 +165,7 @@ export function ConversationList({
   const filtered = useMemo(() => {
     let result = conversations.filter(conv =>
       (channel === "all" || channel === (conv.channel || "whatsapp")) &&
-      (assignee === "all" || (assignee === "mine" ? Boolean(user?.id) && conv.assigned_agent_id === user?.id : !conv.assigned_agent_id))
+      (assignee === "all" || (assignee === "queue" ? conv.status !== "closed" && !!conv.ai_autoreply_disabled && !conv.assigned_agent_id : assignee === "mine" ? Boolean(user?.id) && conv.assigned_agent_id === user?.id : !conv.assigned_agent_id))
     );
 
     if (filter === "unread") {
@@ -254,6 +254,7 @@ export function ConversationList({
             <option value="all">All teammates</option>
             <option value="mine">Assigned to me</option>
             <option value="unassigned">Unassigned</option>
+            <option value="queue">Awaiting human</option>
           </select>
         </div>
         <div className="flex flex-wrap items-center gap-1">

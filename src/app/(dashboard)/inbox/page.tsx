@@ -650,6 +650,10 @@ function InboxPageInner() {
             onUpdateMessage={handleUpdateMessage}
             onStatusChange={handleStatusChange}
             onAssignChange={handleAssignChange}
+            onRoutingChange={(id,patch)=>{
+              setConversations(list=>list.map(item=>item.id===id?{...item,...patch}:item))
+              setActiveConversation(item=>item?.id===id?{...item,...patch}:item)
+            }}
             onBack={handleCloseConversation}
             resyncToken={resyncToken}
             onRefresh={handleManualRefresh}
