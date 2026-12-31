@@ -46,7 +46,7 @@ export function contactRequest(
       };
     case 'Salesforce':
       if (
-        !/^[a-z0-9-]+(?:--[a-z0-9-]+)?(?:\.sandbox)?\.my\.salesforce\.com$/.test(
+        !/^[a-z0-9-]+(?:--[a-z0-9-]+)?(?:\.(?:sandbox|develop))?\.my\.salesforce\.com$/.test(
           destination
         )
       )

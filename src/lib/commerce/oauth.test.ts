@@ -63,6 +63,9 @@ it.each(targets)(
 );
 it('refuses unsafe destinations and ambiguous edits', () => {
   for (const s of [
+    'https://a.develop.my.salesforce.com.evil.invalid',
+    'https://a.develop.my.salesforce.com@evil.invalid',
+    'https://a.other.my.salesforce.com',
     'http://a.my.salesforce.com',
     'https://a.my.salesforce.com@attacker.invalid',
     'https://attacker.invalid',
@@ -125,4 +128,9 @@ it('never writes a moved or duplicate sheet row', async () => {
   const r = await record('Google Sheets', sheet, id, token);
   await expect(r.write(next)).rejects.toThrow();
   expect(f.mock.calls.every((c) => c[1].method === 'GET')).toBe(true);
+});
+
+it('accepts Salesforce Developer Edition instances', () => {
+  const url = 'https://orgfarm-test-dev-ed.develop.my.salesforce.com';
+  expect(instance(url)).toBe(url);
 });

@@ -1,0 +1,21 @@
+{
+  "uid": "atira_crm_contacts",
+  "type": "app",
+  "config": {
+    "name": "Atira CRM",
+    "description": "Sync names and email addresses for contacts explicitly paired with Atira CRM.",
+    "distribution": "marketplace",
+    "auth": {
+      "type": "oauth",
+      "redirectUrls": ["https://chat.atiralabs.com/api/commerce/connections/callback"],
+      "requiredScopes": ["oauth", "crm.objects.contacts.read", "crm.objects.contacts.write"],
+      "optionalScopes": [],
+      "conditionallyRequiredScopes": []
+    },
+    "permittedUrls": {
+      "fetch": ["https://api.hubapi.com"],
+      "iframe": [],
+      "img": []
+    }
+  }
+}

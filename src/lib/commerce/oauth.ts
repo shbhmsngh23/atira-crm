@@ -92,7 +92,8 @@ export type Tokens = {
   instance: string;
 };
 export function instance(s: string) {
-  if (!/^https:\/\/[a-z0-9-]+\.my\.salesforce\.com$/i.test(s)) throw Error();
+  if (!/^https:\/\/[a-z0-9-]+(?:\.develop)?\.my\.salesforce\.com$/i.test(s))
+    throw Error();
   return s;
 }
 export async function exchange(
