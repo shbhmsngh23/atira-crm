@@ -121,6 +121,11 @@ const flows = [],
           usable: true,
           canManage: true,
         });
+      if (path === '/api/db/rpc/inbox_ad_sources') {
+        assert.deepEqual(data, { workspace: account_id, days: 7 });
+        return send([{ ad_id: '12345678901234567890', inbound_messages: 5, distinct_chats: 3,
+          last_seen: new Date().toISOString(), recent_chat: id }]);
+      }
       if (path.startsWith('/api/db/')) {
         const key = path.split('/').at(-1);
         if (method === 'HEAD')
@@ -263,6 +268,15 @@ const flows = [],
         await show();
       }
     };
+    await exercise('WhatsApp ad attribution and export', async () => {
+      await go('/dashboard');
+      await p.getByText('Click-to-WhatsApp ads', {exact:false}).first().click();
+      const row = p.getByRole('row').filter({hasText:'12345678901234567890'});
+      assert.deepEqual((await row.getByRole('cell').allTextContents()).slice(0,3), ['12345678901234567890','3','5']);
+      assert.equal(await row.getByRole('link').getAttribute('href'), '/inbox?c=' + id);
+      const [file] = await Promise.all([p.waitForEvent('download'), click('Export referrals')]);
+      assert.equal(file.suggestedFilename(), 'atira-ad-referrals-7d.csv');
+    });
     await exercise('login, recovery, invitations and mobile layout', async () => {
       const guest = await browser.newContext();
       try {

@@ -124,9 +124,20 @@ export async function getPageSender(pageId: string, senderId: string, token: str
       result = await graph<Conversations>(new URL(url),token)
     } catch (error) {
       if (!(error instanceof GraphError) || error.status !== 400 || ![100,10,200].includes(error.code ?? 0) || direct?.profile_pic) throw error
-      // Some Graph versions only allow the default participant projection.
-      url.searchParams.set('fields','participants')
-      result = await graph<Conversations>(url,token)
+      // Retry an unsupported size modifier only for invalid fields, never a permission denial.
+      if (error.code === 100 && error.subcode !== 33) {
+        url.searchParams.set('fields','participants{id,name,picture}')
+        try {
+          result = await graph<Conversations>(new URL(url),token)
+        } catch (retry) {
+          if (!(retry instanceof GraphError) || retry.status !== 400 || ![100,10,200].includes(retry.code ?? 0)) throw retry
+          url.searchParams.set('fields','participants')
+          result = await graph<Conversations>(url,token)
+        }
+      } else {
+        url.searchParams.set('fields','participants')
+        result = await graph<Conversations>(url,token)
+      }
     }
     const people = result.data?.[0]?.participants?.data ?? []
     const peer = people.length === 2 && people.some(p=>p.id===pageId) ? people.find(p=>p.id===senderId) : undefined

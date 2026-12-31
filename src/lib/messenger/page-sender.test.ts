@@ -43,3 +43,18 @@ it('requests the documented PSID projection without extra fields first',async()=
   expect(fetch.mock.calls[0][0].searchParams.get('fields')).toBe('first_name,last_name,profile_pic')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+it.each([100,10,200])('only retries a default photo projection for invalid fields (%i)',async code=>{
+  const fetch=mock(['12','34'])
+  fetch.mockReset()
+    .mockResolvedValueOnce(Response.json({error:{code:100,error_subcode:33}},{status:400}))
+    .mockResolvedValueOnce(Response.json({error:{code}},{status:400}))
+    .mockResolvedValueOnce(Response.json({data:[{participants:{data:[
+      {id:'12',picture:{data:{url:'page',is_silhouette:false}}},
+      {id:'34',name:'Tester',...(code===100?{picture:{data:{url:'peer',is_silhouette:false}}}:{})}
+    ]}}]}))
+  const result=await getPageSender('12','34','test')
+  expect(fetch.mock.calls[2][0].searchParams.get('fields')).toBe(code===100?'participants{id,name,picture}':'participants')
+  expect(result.profile_pic).toBe(code===100?'peer':undefined)
+  expect(result.name).toBe('Tester')
+})
