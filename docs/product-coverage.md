@@ -159,3 +159,20 @@ Administrators select a named contact with email from the latest 200 contacts wi
 | [Google Sheets](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/append) | Supply a spreadsheet ID and write-capable token. Create a tab named Atira. Columns A through D receive contact ID, name, email and phone as raw values. Each submission appends a row. |
 
 Run bash tests/commerce-db.sh on Docker and npm test. To replay the visible walkthrough, start the local production build at 127.0.0.1 port 3168, then run ATIRA_SHOW_COMMERCE=1 npm run test:ui. The Chrome profile and provider responses are synthetic. Real provider permissions, credentials, network delivery and settlement remain to be verified.
+
+### Persistent contact connections
+
+Workspace owners can also use Commerce → Two-way contact sync. Apply migration 066 once after migration 065. Register the HTTPS callback `https://chat.atiralabs.com/api/commerce/connections/callback` for production or the corresponding APP_URL on staging. Use a different app registration and credentials per environment.
+
+Store CONNECTOR_OAUTH_JSON as a **string** in the ECS runtime secret. Its JSON object maps each configured provider label to an object with clientId and clientSecret. Omit providers that are not configured. Set the stack parameter EnableConnectorOAuth to true only after saving this secret. Keep ENCRYPTION_KEY stable. Make sure the existing authenticated automations cron runs regularly. Never log callback query strings.
+
+| Provider key | Registration and pairing |
+| --- | --- |
+| [HubSpot](https://developers.hubspot.com/docs/api-reference/legacy/authentication/manage-oauth-tokens) | Grant OAuth and read/write on CRM contacts. Pair by numeric record ID. |
+| [Salesforce](https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/intro_understanding_web_server_oauth_flow.htm) | Production login with API, refresh token and PKCE. Pair a 15 or 18 character Contact ID. Only standard My Domain instance URLs are accepted. |
+| [Zoho](https://www.zoho.com/developer/oauth/web-server-apps/get-authorization-code.html) | Enable Contacts READ and UPDATE and offline consent. Select the matching US, India or EU region and enter the numeric contact ID. |
+| [Google Sheets](https://developers.google.com/identity/protocols/oauth2/web-server) | Enable Sheets API and offline consent with the spreadsheets scope. Prefer an account with access only to the intended spreadsheet. Use the Atira tab with unique Atira UUIDs in A, plain names in B and plain emails in C. Avoid sorting or changing rows during sync. |
+
+Link existing records with matching normalized name and email. Each run compares both records with their last shared fingerprint. Resolve conflicts by matching fields manually and pressing Sync now. An import changes only the Atira name and email. An export splits the full name at the last space for CRM providers. Sync never creates or deletes contacts. One contact linked to multiple providers may pass changes between those providers. Confirm authorization before linking.
+
+Each cron invocation considers the oldest 40 due pairs, processing at most four connections and one pair per connection. Rechecks become eligible after 15 minutes. Monitor backlog before expanding beyond small workspaces. Sheets reads the entire A–C range per check. Concurrent provider edits between read and write can still race. Use a sandbox for the first round trip, force refresh, test revocation and verify both accounts after unlinking. Disconnect removes local credentials and mappings. Revoke access in the provider account separately. The Chrome fixture simulates provider responses and does not perform an OAuth grant.

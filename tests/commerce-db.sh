@@ -46,3 +46,21 @@ refund(){ sql -c "set role service_role; update commerce_carts set refund_state=
 claims=$(for i in {1..8}; do refund & done; wait)
 [[ $(printf '%s\n' "$claims" | grep -cE '^[0-9a-f-]{36}$') == 1 ]]
 echo 'PASS exactly one of eight concurrent refund claims'
+
+sql -c "create table contacts(id uuid primary key); insert into contacts values(md5('contact')::uuid)"
+sql <supabase/migrations/066_contact_sync.sql
+[[ $(sql -c "select has_table_privilege('authenticated','connector_accounts','select') or has_table_privilege('anon','connector_states','select') or has_table_privilege('authenticated','connector_pairs','update')") == f ]]
+sql <<'SQL'
+set role service_role;
+insert into connector_states(digest,account_id,owner_id,provider,destination) values('nonce',md5('a')::uuid,md5('owner')::uuid,'HubSpot','');
+insert into connector_accounts(id,account_id,owner_id,provider,destination,credentials) values(md5('conn')::uuid,md5('a')::uuid,md5('owner')::uuid,'HubSpot','','cipher');
+insert into connector_pairs(connection_id,contact_id,remote_id) values(md5('conn')::uuid,md5('contact')::uuid,'123');
+SQL
+consume(){ sql -c "set role service_role; delete from connector_states where account_id=md5('$1')::uuid and owner_id=md5('owner')::uuid and digest='nonce' and expires_at>now() returning digest"; }
+[[ $(consume b) == '' ]]
+[[ $(for i in {1..6}; do consume a & done; wait) == nonce ]]
+lease(){ sql -c "set role service_role; update connector_accounts set locked_until=now()+interval '90 seconds' where locked_until<now() returning provider"; }
+[[ $(for i in {1..6}; do lease & done; wait) == HubSpot ]]
+sql -c "set role service_role; delete from connector_accounts"
+[[ $(sql -c 'select count(*) from connector_pairs') == 0 ]]
+echo 'PASS private credentials, single-use state, workspace isolation, refresh lock and unlink cascade'

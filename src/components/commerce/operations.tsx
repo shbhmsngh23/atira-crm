@@ -1,4 +1,5 @@
 'use client';
+import { Connections } from './connections';
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { targets, type Target } from '@/lib/commerce/connectors';
@@ -58,6 +59,7 @@ export function Tools({
   const detail = options?.contacts.find((c) => c.id === contact);
   return (
     <div className="space-y-3">
+      {owner && <Connections options={options} />}
       <details className="bg-card rounded-xl border p-4">
         <summary className="cursor-pointer font-medium">
           Contact integrations

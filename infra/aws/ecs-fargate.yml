@@ -2,6 +2,10 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: Atira CRM Next.js service on ECS Fargate tasks behind an HTTPS ALB.
 
 Parameters:
+  EnableConnectorOAuth:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
   AppImage:
     Type: String
     Description: Immutable ECR image URI including tag or digest.
@@ -72,6 +76,8 @@ Parameters:
     Default: '1024'
     AllowedValues: ['1024', '2048', '3072', '4096', '5120', '6144', '7168', '8192']
 
+Conditions:
+  ConnectorOAuthEnabled: !Equals [!Ref EnableConnectorOAuth, 'true']
 Resources:
   Cluster:
     Type: AWS::ECS::Cluster
@@ -436,6 +442,10 @@ Resources:
             - { Name: S3_FLOW_MEDIA_BUCKET, Value: !Ref FlowMediaBucket }
           Secrets:
             - { Name: POSTGREST_JWT_SECRET, ValueFrom: !Sub '${RuntimeSecretArn}:POSTGREST_JWT_SECRET::' }
+            - !If
+              - ConnectorOAuthEnabled
+              - { Name: CONNECTOR_OAUTH_JSON, ValueFrom: !Sub '${RuntimeSecretArn}:CONNECTOR_OAUTH_JSON::' }
+              - !Ref 'AWS::NoValue'
             - { Name: ENCRYPTION_KEY, ValueFrom: !Sub '${RuntimeSecretArn}:ENCRYPTION_KEY::' }
             - { Name: META_APP_SECRET, ValueFrom: !Sub '${RuntimeSecretArn}:META_APP_SECRET::' }
             - { Name: META_WEBHOOK_VERIFY_TOKEN, ValueFrom: !Sub '${RuntimeSecretArn}:META_WEBHOOK_VERIFY_TOKEN::' }

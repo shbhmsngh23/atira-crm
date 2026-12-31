@@ -68,6 +68,8 @@ const flows = [],
     let shop=null,cartState='new'
     const commerceActions=[]
     const exportsSent=[]
+    const linked=new Map()
+    const vendors=['HubSpot','Salesforce','Zoho','Google Sheets']
     let due=null,finance=null,refundState=null
     const stock={1234567890:{quantity:12,available:true}}
     const chat=randomUUID()
@@ -81,6 +83,16 @@ const flows = [],
       const send = (json) => r.fulfill({ json });
       const method = req.method();
       const data = req.postData() ? JSON.parse(req.postData()) : {};
+      if(path==='/api/commerce/connections'){
+        if(method==='GET')return send({connections:[...linked.values()],available:vendors})
+        const provider=data.provider, row=linked.get(provider)
+        if(data.action==='connect')linked.set(provider,{provider,id:provider,destination:data.destination||'',pairs:[]})
+        if(data.action==='link')row.pairs=[{id:'link',contact_id:data.contact,remote_id:data.remote||data.contact,status:'Matched'}]
+        if(data.action==='sync')row.pairs[0].status=({Matched:'Import',Import:'Export',Export:'Conflict'})[row.pairs[0].status]
+        if(data.action==='unlink')row.pairs=[]
+        if(data.action==='disconnect')linked.delete(provider)
+        return send({ok:true})
+      }
       if(path==='/api/commerce/tools'){
         if(method==='GET')return send({contacts:[{id:'buyer',name:'Test Buyer',email:'buyer@example.invalid'}],templates:[{id:'recovery',name:'cart_resume',language:'en',body:'Complete checkout {{1}}. Reply STOP to opt out.'}]})
         if(data.action==='export')exportsSent.push(data.target)
@@ -529,6 +541,33 @@ const flows = [],
       assert(await p.getByRole('button',{name:/Export CSV/i}).isDisabled())
       db.broadcasts=[]; db.broadcast_recipients=[];
     });
+    await exercise('commerce persistent connections and contact sync controls (simulated providers)',async()=>{
+      await go('/commerce')
+      for(const vendor of vendors){
+        await click(vendor)
+        if(vendor==='Google Sheets')await p.getByLabel('Spreadsheet ID').fill('test-spreadsheet-12345')
+        await click('Connect '+vendor)
+        await p.getByLabel('Atira sync contact').selectOption('buyer')
+        if(vendor!=='Google Sheets')await p.getByLabel('External contact ID').fill(vendor==='Salesforce'?'003000000000123':'1234')
+        await click('Link and sync')
+        await p.getByText('Matched',{exact:true}).waitFor()
+        for(const action of ['Import','Export','Conflict']){
+          await click('Sync now')
+          await p.getByText(action,{exact:true}).first().waitFor()
+        }
+        await p.getByText(/Sync paused/).waitFor()
+        await click('Unlink')
+        await button('Unlink').waitFor({state:'hidden'})
+      }
+      await go('/commerce')
+      for(const vendor of vendors){
+        await click(vendor+' ✓')
+        p.once('dialog',d=>d.accept())
+        await click('Disconnect')
+        await button('Connect '+vendor).waitFor()
+      }
+      assert.equal(linked.size,0)
+    })
     await exercise('commerce setup, WhatsApp product, Shopify checkout and recovery review',async()=>{
       await go('/commerce')
       await p.getByLabel('Shopify domain').fill('fixture.myshopify.com')
