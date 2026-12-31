@@ -7,6 +7,12 @@ import { Button } from '@/components/ui/button'
 import { handovers } from '@/lib/dashboard/handovers'
 import { Download } from 'lucide-react'
 
+function duration(seconds: number | null) {
+  if (seconds === null) return '—'
+  if (seconds < 60) return seconds + 's'
+  return Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's'
+}
+
 export function TeamReport() {
   const [routing,setRouting]=useState<ReturnType<typeof handovers>|null>(null)
   const [days, setDays] = useState(7)
@@ -84,15 +90,15 @@ export function TeamReport() {
         <Button size="sm" variant="outline" onClick={download} disabled={!report?.length}><Download className="size-4"/>Export CSV</Button>
       </div>
     </div>
-    <p className="mt-1 text-xs text-muted-foreground">Response time runs from the first unanswered customer message to the next successful reply in this period. {limited && 'Showing the latest 20,000 messages.'}</p>
+    <p className="mt-1 text-xs text-muted-foreground">Response time runs from the first unanswered customer message to the next successful reply in this period. P90 shows how long it took to answer 90% of timed requests. Unanswered requests are excluded. {limited && 'Showing the latest 20,000 messages.'}</p>
     {routing&&<div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Handover activity">
       {Object.entries({'Queued for a human':routing.requests,'Picked up from queue':routing.assigned,'Median pickup':routing.medianMinutes===null?'—':routing.medianMinutes+' min','Resolutions':routing.resolutions}).map(([label,value])=><div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value}</p></div>)}
       <p className="col-span-full text-xs text-muted-foreground">Counts transitions in this period. Pickup times include only requests queued and assigned during the period.</p>
     </div>}
     {error ? <Button variant="link" onClick={()=>reload(days)}>Report unavailable. Retry</Button> : !report ? <p role="status" className="mt-4 text-sm">Loading replies…</p> : !report.length ? <p className="mt-4 text-sm text-muted-foreground">No replies for this period.</p> :
     <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm tabular-nums">
-      <thead><tr className="text-xs text-muted-foreground">{['Operator','Channel','Chats','Replies','Failed','Avg. response'].map(h=><th className="whitespace-nowrap px-2 py-2 font-medium" key={h}>{h}</th>)}</tr></thead>
-      <tbody>{report.map((r,i)=><tr className="border-t" key={i}>{[r.operator,r.channel === 'whatsapp' ? 'WhatsApp' : r.channel === 'instagram' ? 'Instagram' : 'Messenger',r.conversations,r.replies,r.failed,r.averageSeconds == null ? '—' : r.averageSeconds < 60 ? r.averageSeconds + 's' : Math.round(r.averageSeconds/60) + 'm'].map((v,n)=><td key={n} className="whitespace-nowrap px-2 py-3">{v}</td>)}</tr>)}</tbody>
+      <thead><tr className="text-xs text-muted-foreground">{['Operator','Channel','Chats','Replies','Failed','Avg. response','Timed replies','Median','P90','Within 5 min'].map(h=><th className="whitespace-nowrap px-2 py-2 font-medium" key={h}>{h}</th>)}</tr></thead>
+      <tbody>{report.map((r,i)=><tr className="border-t" key={i}>{[r.operator,r.channel === 'whatsapp' ? 'WhatsApp' : r.channel === 'instagram' ? 'Instagram' : 'Messenger',r.conversations,r.replies,r.failed,duration(r.averageSeconds),r.timedReplies,duration(r.medianSeconds),duration(r.p90Seconds),r.withinFiveMinutes === null ? '—' : r.withinFiveMinutes + '%'].map((v,n)=><td key={n} className="whitespace-nowrap px-2 py-3">{v}</td>)}</tr>)}</tbody>
     </table></div>}
     <AdSources days={days} run={run} />
   </section>

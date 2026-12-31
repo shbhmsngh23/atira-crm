@@ -509,25 +509,17 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'assign_conversation': {
       const cfg = step.step_config as AssignConversationStepConfig
       if (!args.contactId) throw new Error('assign_conversation needs a contact')
-      let agentId = cfg.agent_id
-      if (cfg.mode === 'round_robin') {
-        // Pick any member of the account. The existing implementation
-        // only ever returned the automation's author; preserving that
-        // shape until a real round-robin algorithm replaces it.
-        const { data: members } = await db
-          .from('account_memberships')
-          .select('user_id')
-          .eq('account_id', args.automation.account_id)
-          .limit(1)
-        agentId = members?.[0]?.user_id
+      if (cfg.mode !== 'round_robin' && (cfg.mode !== 'specific' || !cfg.agent_id)) {
+        throw new Error('Invalid agent assignment')
       }
-      if (!agentId) return 'no agent resolved'
-      await db
-        .from('conversations')
-        .update({ assigned_agent_id: agentId })
-        .eq('account_id', args.automation.account_id)
-        .eq('contact_id', args.contactId)
-      return `assigned to ${agentId}`
+      const { data: agentId, error } = await db.rpc('route_automation_chat', {
+        workspace: args.automation.account_id,
+        person: args.contactId,
+        thread: args.context.conversation_id ?? null,
+        requested_agent: cfg.mode === 'specific' ? cfg.agent_id : null,
+      })
+      if (error) throw new Error('Conversation routing failed: ' + error.code)
+      return agentId ? `assigned to ${agentId}` : 'skipped: no eligible conversation or agent'
     }
 
     case 'update_contact_field': {

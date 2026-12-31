@@ -335,6 +335,22 @@ const flows = [],
       await p.evaluate(async()=>{for(const n of await (await navigator.serviceWorker.ready).getNotifications()) n.close()});
       db.messages=[]; db.notifications=[];
     });
+    await exercise('private notifications and quiet hours survive reload', async () => {
+      await go('/settings?tab=profile');
+      const toggle = name => p.getByRole('switch',{name});
+      await toggle('Hide names and previews').click();
+      await toggle('Quiet hours').click();
+      await p.getByLabel('Until',{exact:true}).fill('22:00');
+      await go('/settings?tab=profile');
+      assert.equal(await toggle('Hide names and previews').getAttribute('aria-checked'),'true');
+      await p.getByText('Matching times mute desktop alerts all day.',{exact:false}).waitFor();
+      await click('Send test notification');
+      await p.waitForFunction(async () => (await (await navigator.serviceWorker.ready).getNotifications())
+        .some(n=>n.title==='Atira CRM' && n.body==='Test notification'));
+      await p.evaluate(async()=>{for(const n of await (await navigator.serviceWorker.ready).getNotifications()) n.close()});
+      await toggle('Quiet hours').click();
+      await toggle('Hide names and previews').click();
+    });
     await exercise('admin key save and reload', async () => {
       await go('/admin');
       const key = p.locator('#platform-key');

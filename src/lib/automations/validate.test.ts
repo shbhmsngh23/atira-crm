@@ -100,6 +100,9 @@ describe("validateStepsForActivation", () => {
       },
     ]);
     expect(roundRobinNoAgent).toEqual([]);
+    expect(validateStepsForActivation([
+      { step_type: "assign_conversation", step_config: {} },
+    ]).map(i => i.path)).toEqual(["steps[0].mode"]);
 
     const specificMissingAgent = validateStepsForActivation([
       { step_type: "assign_conversation", step_config: { mode: "specific" } },

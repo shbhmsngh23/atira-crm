@@ -1,3 +1,4 @@
+import { desktopContent, deviceSnapshot, parseDevice } from './device'
 import { conversationHref, getNotificationPermission, readBrowserNotifyPref, truncateBody } from './browser-notify'
 import type { Notification as Alert } from '@/types'
 
@@ -11,7 +12,9 @@ export function alertContent(row: Alert) {
 
 export async function desktopAlert(title: string, body: string, tag: string, href: string) {
   if (!readBrowserNotifyPref() || getNotificationPermission() !== 'granted') return
-  const options = { body, tag, icon: '/icon', data: { href } }
+  const content = desktopContent(title, body, tag, parseDevice(deviceSnapshot()), new Date())
+  if (!content) return
+  const options = { body: content.body, tag, icon: '/icon', data: { href } }
   // Some mobile browsers require notifications to be displayed by a worker.
   if ('serviceWorker' in navigator) {
     try {
@@ -21,13 +24,13 @@ export async function desktopAlert(title: string, body: string, tag: string, hre
         new Promise<null>(resolve => setTimeout(() => resolve(null), 4000)),
       ])
       if (worker && readBrowserNotifyPref()) {
-        await worker.showNotification(title, options)
+        await worker.showNotification(content.title, options)
         return
       }
     } catch { /* Fall back to the desktop constructor where supported. */ }
   }
   if (!readBrowserNotifyPref()) return
-  const notice = new Notification(title, options)
+  const notice = new Notification(content.title, options)
   notice.onclick = () => { notice.close(); window.focus(); window.location.assign(href) }
 }
 

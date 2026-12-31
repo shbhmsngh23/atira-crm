@@ -38,10 +38,18 @@ export function teamReport(messages: ReportMessage[], people: Map<string,string>
       pending.delete(id)
     }
   }
-  return Array.from(rows.values(), r => ({
-    operator:r.operator, channel:r.channel, conversations:r.chats.size, replies:r.replies, failed:r.failed,
-    averageSeconds:r.times.length ? Math.round(r.times.reduce((a,b)=>a+b,0)/r.times.length) : null,
-  })).sort((a,b) => b.replies-a.replies)
+  return Array.from(rows.values(), r => {
+    const sorted = r.times.sort((a,b) => a-b)
+    const n = sorted.length
+    return {
+      timedReplies: n,
+      medianSeconds: n ? Math.round((sorted[Math.floor((n-1)/2)] + sorted[Math.floor(n/2)])/2) : null,
+      p90Seconds: n ? Math.round(sorted[Math.ceil(n * 0.9)-1]) : null,
+      withinFiveMinutes: n ? Math.round(sorted.filter(s=>s<=300).length * 100 / n) : null,
+      operator:r.operator, channel:r.channel, conversations:r.chats.size, replies:r.replies, failed:r.failed,
+      averageSeconds:r.times.length ? Math.round(r.times.reduce((a,b)=>a+b,0)/r.times.length) : null,
+    }
+  }).sort((a,b) => b.replies-a.replies)
 }
 
 export function reportCsv(rows: ReturnType<typeof teamReport>) {
@@ -49,7 +57,7 @@ export function reportCsv(rows: ReturnType<typeof teamReport>) {
     const raw = String(value ?? '')
     return '"' + (/^\s*[=+@-]/.test(raw) ? "'" : '') + raw.replaceAll('"','""') + '"'
   }
-  return ['Operator,Channel,Conversations,Replies,Failed,Average response seconds',
-    ...rows.map(r => [r.operator,r.channel,r.conversations,r.replies,r.failed,r.averageSeconds].map(quote).join(','))
+  return ['Operator,Channel,Conversations,Replies,Failed,Average response seconds,Timed replies,Median seconds,P90 seconds,Within 5 minutes (%)',
+    ...rows.map(r => [r.operator,r.channel,r.conversations,r.replies,r.failed,r.averageSeconds,r.timedReplies,r.medianSeconds,r.p90Seconds,r.withinFiveMinutes].map(quote).join(','))
   ].join('\r\n')
 }

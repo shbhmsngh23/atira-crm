@@ -1,5 +1,6 @@
 'use client';
 
+import { deviceKey, deviceSnapshot, parseDevice, type Preferences } from "@/lib/notifications/device";
 import { useState, useSyncExternalStore } from 'react';
 import { Bell, BellRing, CircleAlert, Loader2 } from 'lucide-react';
 import { desktopAlert } from '@/lib/notifications/deliver';
@@ -138,6 +139,7 @@ export function BrowserNotificationsCard({ className }: { className?: string }) 
             </div>
 
             <p className="text-xs text-muted-foreground">{t(statusKey)}</p>
+            <DesktopOptions />
 
             {permission === 'denied' && (
               <p className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
@@ -161,4 +163,47 @@ export function BrowserNotificationsCard({ className }: { className?: string }) 
       </CardContent>
     </Card>
   );
+}
+
+function subscribeDevice(refresh: () => void) {
+  window.addEventListener('storage', refresh)
+  window.addEventListener(deviceKey, refresh)
+  return () => {
+    window.removeEventListener('storage', refresh)
+    window.removeEventListener(deviceKey, refresh)
+  }
+}
+
+function DesktopOptions() {
+  const value = parseDevice(useSyncExternalStore(subscribeDevice, deviceSnapshot, () => null))
+  function save(change: Partial<Preferences>) {
+    try {
+      localStorage.setItem(deviceKey, JSON.stringify({...parseDevice(deviceSnapshot()), ...change}))
+      window.dispatchEvent(new Event(deviceKey))
+    } catch {
+      toast.error('This browser could not save your notification preferences.')
+    }
+  }
+  return <fieldset className="space-y-3 rounded-md border p-3 text-sm">
+    <legend className="px-1 font-medium">On this device</legend>
+    <label className="flex items-center justify-between gap-2">Hide names and previews
+      <Switch checked={value.private} onCheckedChange={v => save({private:v})}/>
+    </label>
+    <label className="flex items-center justify-between gap-2">Quiet hours
+      <Switch checked={value.quiet} onCheckedChange={v => save({quiet:v})}/>
+    </label>
+    {value.quiet && <>
+      <div className="flex flex-wrap gap-3">
+        {(['start','end'] as const).map(key => <label key={key} className="grid gap-1">
+          {key === 'start' ? 'From' : 'Until'}
+          <input className="rounded border bg-background px-2 py-1" type="time" value={value[key]}
+            onChange={e => { if (e.target.value) save({[key]:e.target.value}) }}/>
+        </label>)}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {value.start === value.end ? 'Matching times mute desktop alerts all day.' : 'Uses the local time on this device.'}
+        {' '}In-app alerts and the test button stay active.
+      </p>
+    </>}
+  </fieldset>
 }

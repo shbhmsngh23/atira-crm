@@ -122,4 +122,41 @@ assert.ok(ad.recent_chat);
 assert.deepEqual(await ads(a, 5), []);
 assert.deepEqual(await ads(b, 30), []);
 console.log('Ad reporting passed');
+
+await db.exec('RESET ROLE');
+const routing = readFileSync('supabase/migrations/057_automation_routing.sql','utf8');
+await db.exec(routing);
+await db.exec(routing);
+const person = randomUUID(), second = randomUUID();
+const chats = Array.from({length:6},()=>randomUUID());
+await db.query("insert into account_memberships values ($1,$2,'admin')",[a,second]);
+for (const chat of chats) {
+  await db.query("insert into conversations(id,account_id,contact_id,channel) values ($1,$2,$3,'messenger')",[chat,a,person]);
+}
+const route = async (id, requested=null, workspace=a, contact=person) =>
+  (await db.query('select route_automation_chat($1,$2,$3,$4) as agent',[workspace,contact,id,requested])).rows[0].agent;
+const [first,next] = [agent,second].sort();
+await db.exec('SET ROLE authenticated');
+await assert.rejects(route(chats[0]), /permission denied/);
+await db.exec('RESET ROLE; SET ROLE service_role');
+assert.equal(await route(null),null);
+assert.equal(await route(chats[0],null,b),null);
+assert.equal(await route(chats[0],null,a,randomUUID()),null);
+assert.equal(await route(chats[0],viewer),null);
+assert.equal(await route(chats[0],other),null);
+assert.equal(await route(chats[0]),first);
+assert.equal(await route(chats[0]),null);
+assert.equal(await route(chats[1]),next);
+assert.equal(await route(chats[2],next),next);
+assert.equal(await route(chats[2]),null);
+assert.equal(await route(chats[3]),first);
+await db.exec('RESET ROLE');
+await db.query("update conversations set status='closed' where id=$1",[chats[4]]);
+assert.equal(await route(chats[4]),null);
+await db.query('delete from account_memberships where user_id=$1',[next]);
+assert.equal(await route(chats[5]),first);
+const sole = randomUUID();
+await db.query("insert into conversations(id,account_id,contact_id,status) values ($1,$2,$3,'pending')",[randomUUID(),a,sole]);
+assert.equal(await route(null,null,a,sole),first);
+console.log('Round robin and scoped routing passed');
 await db.close();
