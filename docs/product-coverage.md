@@ -131,3 +131,31 @@ This increment connects a pre-linked Meta catalogue with a Shopify storefront. I
 7. After an hour, unconfirmed links enter the review queue. This measures elapsed time since sending the link, not a storefront abandonment event. Check for orders in Shopify and confirm affirmative consent before sending a reminder. A single reminder is allowed, only inside the 24-hour customer window. Opt-outs block all commerce messaging. An ambiguous send remains held for manual verification. A message already submitted to Meta cannot be recalled.
 
 Only agents or higher with an active plan can use commerce actions. Recent results cover up to 200 carts across 100 visible open WhatsApp conversations. Recovery is agent initiated. No automatic marketing outside the service window, refunds, native payment reconciliation or recovery of unrelated storefront checkouts are included. The unsupported case of an unmapped WhatsApp order should be handled manually in the inbox. Verify real provider traffic and permissions before releasing the beta.
+
+## Commerce operations and contact exports (migration 065)
+
+This revision extends the initial 064 beta. Apply 064 and 065 before updating the service. The earlier manual-only recovery and refund limitations change as described here. All the new controls are under Commerce.
+
+### Inventory, payments and refund controls
+
+1. Configure the catalogue and signed order webhook first. The owner can then connect a Shopify Admin API access token for that exact shop. Use product and inventory read access, order read access for reconciliation, and grant order write access only if enabling real refunds is intended. The encrypted token is stored server-side. Rotate it through Replace token. Disconnect removes it and stops automatic stock refreshes.
+2. The initial sync queries mapped Shopify variants. The authenticated automation scheduler processes up to three stores per invocation, targeting 15-minute intervals. Stale, missing or failed inventory blocks sends for connected stores. The sync does not update the Meta catalogue or reserve inventory. Check Shopify availability and checkout before launch.
+3. For an attributed order, Reconcile payment reads the Shopify financial status, total and cumulative refunds. It checks the cart attribute, variant IDs and quantities. This is an on-demand snapshot. Reconcile again after settlement. This does not reconcile bank deposits or CRM subscription billing.
+4. Only owners can submit a full refund after reconciliation. The server reloads the order and checks for a single eligible paid transaction, matching currency and refundable balance, no cancellation and no earlier refund. The confirmation requires entering the exact amount. A database claim and Shopify idempotency key guard repeat submissions. If the response is uncertain, verify the transaction in Shopify before any further action. The CRM blocks resubmission. No partial refunds, customer notification or restocking are included. Use Shopify for those workflows. No real-money operation is part of the local test suite.
+
+### Automated reminders
+
+Owners and admins schedule one reminder per waiting cart after verifying marketing consent. Choose an approved marketing template with exactly one {{1}} checkout URL placeholder, STOP instructions, no header and no buttons. Delivery is due an hour after checkout or one minute after scheduling if overdue. The existing authenticated automation scheduler examines up to five due carts per invocation. It checks the subscription, manager membership, catalogue revision, stock, phone, customer reply window, recent replies, template and opt-outs. The claim requires the same waiting cart with no recorded order. Ambiguous sends are held. A delayed or missing order webhook can leave Atira unaware of an order. Validate callback delivery and scheduler health in staging before enabling. Closing, cancelling or recording an order cannot recall a message already submitted to Meta.
+
+### Contact exports
+
+Administrators select a named contact with email from the latest 200 contacts with an email field. Confirm that sharing name, email and phone with the destination is permitted. Each operation uses a supplied access token for that request only. No OAuth refresh, inbound sync, bulk export or automatic retries. Check the destination before repeating an uncertain operation.
+
+| Destination | Setup and behavior |
+| --- | --- |
+| [HubSpot](https://developers.hubspot.com/docs/api-reference/crm-contacts-v3/batch/post-crm-v3-objects-contacts-batch-upsert) | Contact write access. Upsert by email. |
+| [Salesforce](https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/dome_upsert.htm) | Enter the My Domain hostname only. Configure a unique external ID text field Atira_ID__c on Contact. Upsert by Atira contact UUID. |
+| [Zoho CRM](https://www.zoho.com/crm/developer/docs/api/v8/upsert-records.html) | Provide the regional suffix and an access token with Contacts write access. Match on Email. |
+| [Google Sheets](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/append) | Supply a spreadsheet ID and write-capable token. Create a tab named Atira. Columns A through D receive contact ID, name, email and phone as raw values. Each submission appends a row. |
+
+Run bash tests/commerce-db.sh on Docker and npm test. To replay the visible walkthrough, start the local production build at 127.0.0.1 port 3168, then run ATIRA_SHOW_COMMERCE=1 npm run test:ui. The Chrome profile and provider responses are synthetic. Real provider permissions, credentials, network delivery and settlement remain to be verified.

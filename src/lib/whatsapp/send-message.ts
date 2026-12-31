@@ -75,6 +75,7 @@ export class SendMessageError extends Error {
 }
 
 export interface SendMessageParams {
+  automatedRecovery?: boolean;
   productCard?: {catalog:string;sku:string;name:string};
   conversationId: string;
   agentUserId?: string;
@@ -498,7 +499,7 @@ export async function sendMessageToConversation(
     .from('messages')
     .insert({
       conversation_id: conversationId,
-      sender_type: 'agent',
+      sender_type: params.automatedRecovery ? 'bot' : 'agent',
       ...(params.agentUserId ? { sender_id: params.agentUserId } : {}),
       content_type: messageType,
       content_text: persistedText,
@@ -535,6 +536,8 @@ export async function sendMessageToConversation(
       updated_at: new Date().toISOString(),
     })
     .eq('id', conversationId);
+
+  if(params.automatedRecovery) return {messageId:messageRecord.id,whatsappMessageId:waMessageId};
 
   // Pause any active Flow run for this contact — the agent stepping in
   // is the strongest "yield, human is here" signal. Best-effort.

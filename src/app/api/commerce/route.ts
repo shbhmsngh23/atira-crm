@@ -9,6 +9,7 @@ import {
   rateLimitResponse,
   RATE_LIMITS,
 } from '@/lib/rate-limit';
+import { inStock } from '@/lib/commerce/admin';
 import { importVariants } from '@/lib/commerce/shopify';
 import { encrypt } from '@/lib/whatsapp/encryption';
 import { sendMessageToConversation } from '@/lib/whatsapp/send-message';
@@ -26,7 +27,8 @@ const fail = (error: string, status = 400) =>
   Response.json({ error }, { status });
 const ok = (value: unknown) =>
   Response.json(value, { headers: { 'cache-control': 'no-store' } });
-const fields = 'catalog,shop,products,revision';
+const fields =
+  'catalog,shop,products,revision,inventory,synced_at,sync_due,sync_failed';
 async function read() {
   try {
     const { supabase, accountId, role } = await requireRole('agent');
@@ -54,7 +56,9 @@ async function read() {
     const carts = ids.length
       ? await db
           .from('commerce_carts')
-          .select('id,conversation_id,state,items,created_at,checkout_at')
+          .select(
+            'id,conversation_id,state,items,created_at,checkout_at,recovery_due,recovery_result,finance,refund_state'
+          )
           .eq('account_id', accountId)
           .in('conversation_id', ids)
           .order('created_at', { ascending: false })
@@ -71,6 +75,7 @@ async function read() {
       threads: recent.data,
       carts: carts.data?.map((c) => ({
         ...c,
+        ...(!manager ? { finance: undefined, refund_state: undefined } : {}),
         items: c.items.map((p: Product & { quantity: number }) => ({
           name: p.name,
           quantity: p.quantity,
@@ -137,6 +142,8 @@ async function write(request: NextRequest) {
           variant,
         })),
         revision: crypto.randomUUID(),
+        inventory: null,
+        synced_at: null,
         ...(secret ? { signing_secret: encrypt(secret) } : {}),
       };
       const saved = input.revision
@@ -180,10 +187,21 @@ async function write(request: NextRequest) {
       .maybeSingle();
     if (!config) return fail('Reload the store configuration.', 409);
     const store = config as unknown as Store;
+    const available = (lines: { variant: string; quantity: number }[]) =>
+      !config.sync_due ||
+      (!config.sync_failed &&
+        !!config.inventory &&
+        Date.parse(config.synced_at) > Date.now() - 1800000 &&
+        inStock(config.inventory, lines));
     if (input.action === 'close') {
       const result = await db
         .from('commerce_carts')
-        .update({ state: 'closed' })
+        .update({
+          state: 'closed',
+          recovery_due: null,
+          recovery_phone: null,
+          recovery_result: 'closed',
+        })
         .eq('account_id', accountId)
         .eq('conversation_id', thread.id)
         .eq('id', input.cart)
@@ -232,6 +250,8 @@ async function write(request: NextRequest) {
     if (input.action === 'product') {
       const p = Number.isInteger(input.index) && store.products[input.index];
       if (!p) return fail('Invalid product');
+      if (!available([{ variant: p.variant, quantity: 1 }]))
+        return fail('Stock unavailable or outdated. Refresh inventory.', 409);
       await sendMessageToConversation(supabase, accountId, {
         ...base,
         contentText: 'Product · ' + p.name,
@@ -256,6 +276,8 @@ async function write(request: NextRequest) {
         : cart.state !== 'new')
     )
       return fail('Cart is not eligible for this action.', 409);
+    if (!available(cart.items))
+      return fail('Stock unavailable or outdated. Refresh inventory.', 409);
     const link = checkoutUrl(cart, store);
     if (!link) return fail('Product mapping changed. Review the cart.', 409);
     const now = new Date().toISOString();
@@ -271,6 +293,7 @@ async function write(request: NextRequest) {
       .eq('id', cart.id)
       .eq('state', cart.state)
       .is('shopify_order', null)
+      .is('recovery_due', null)
       .select('id')
       .maybeSingle();
     if (!lock.data) return fail('Cart already processed. Refresh.', 409);

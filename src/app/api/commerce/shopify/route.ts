@@ -40,11 +40,32 @@ export async function POST(request: Request) {
     .eq('id', order.marker)
     .maybeSingle();
   if (cart.error) return new Response(null, { status: 503 });
-  if (!cart.data || !order.matches(cart.data.items))
-    return new Response(null, { status: 204 });
+  if (cart.data && !order.matches(cart.data.items)) {
+    const hold = await db
+      .from('commerce_carts')
+      .update({
+        recovery_due: null,
+        recovery_phone: null,
+        recovery_result: 'order mismatch',
+        state: 'closed',
+      })
+      .eq('account_id', account)
+      .eq('shop', store.shop)
+      .eq('id', order.marker)
+      .is('shopify_order', null)
+      .in('state', ['waiting', 'reminded', 'reminding', 'sending']);
+    return new Response(null, { status: hold.error ? 503 : 204 });
+  }
+  if (!cart.data) return new Response(null, { status: 204 });
   const result = await db
     .from('commerce_carts')
-    .update({ state: 'ordered', shopify_order: order.id })
+    .update({
+      state: 'ordered',
+      shopify_order: order.id,
+      recovery_due: null,
+      recovery_phone: null,
+      recovery_result: 'order received',
+    })
     .eq('account_id', account)
     .eq('shop', store.shop)
     .eq('id', order.marker)

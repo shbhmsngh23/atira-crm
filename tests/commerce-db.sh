@@ -20,6 +20,7 @@ insert into accounts values(md5('a')::uuid),(md5('b')::uuid);
 insert into conversations values(md5('chat')::uuid);
 SQL
 for i in 1 2; do sql <supabase/migrations/064_commerce.sql; done
+for i in 1 2; do sql <supabase/migrations/065_commerce_operations.sql; done
 [[ $(sql -c "select has_table_privilege('authenticated','commerce_stores','select') or has_table_privilege('anon','commerce_carts','select')") == f ]]
 sql <<'SQL'
 set role service_role;
@@ -39,3 +40,9 @@ sql -c "update commerce_carts set state='ordered',shopify_order='123' where shop
 [[ $(sql -c "update commerce_carts set state='reminded' where state='reminding' returning id") == '' ]]
 [[ $(sql -c 'select state from commerce_carts') == ordered ]]
 echo 'PASS migration replay, role grants, webhook deduplication, claim and completion guards'
+
+sql -c "update commerce_carts set refund_state=null, finance='{}' where state='ordered'"
+refund(){ sql -c "set role service_role; update commerce_carts set refund_state='verifying' where account_id=md5('a')::uuid and refund_state is null and state='ordered' returning id"; }
+claims=$(for i in {1..8}; do refund & done; wait)
+[[ $(printf '%s\n' "$claims" | grep -cE '^[0-9a-f-]{36}$') == 1 ]]
+echo 'PASS exactly one of eight concurrent refund claims'

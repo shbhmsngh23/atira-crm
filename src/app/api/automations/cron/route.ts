@@ -1,3 +1,5 @@
+import { commerceJobs } from '@/lib/commerce/jobs'
+import { after } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
@@ -33,6 +35,7 @@ export async function GET(request: Request) {
   }
 
   const admin = supabaseAdmin()
+  after(async()=>{try{await commerceJobs(admin)}catch{console.error('[commerce] scheduler unavailable')}})
   // Release only explicitly timed takeovers. No message is sent on expiry.
   const { error: timerError } = await admin.from('conversations')
     .update({ ai_resume_at:null, assigned_agent_id:null, ai_autoreply_disabled:false, ai_reply_count:0 })

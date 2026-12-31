@@ -1,19 +1,20 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import {
+  Tools,
+  CartTools,
+  useTools,
+  type Connected,
+} from '@/components/commerce/operations';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
-import {
-  canRemind,
-  type Product,
-  type Store,
-  type Cart,
-} from '@/lib/commerce/cart';
+import { canRemind, type Product, type Cart } from '@/lib/commerce/cart';
 
 type Thread = { id: string; contact: { name?: string } | null };
 type Data = {
-  store: (Store & { revision: string }) | null;
+  store: Connected | null;
   threads?: Thread[];
   carts?: Cart[];
 };
@@ -40,6 +41,7 @@ export default function Commerce() {
   const [due, setDue] = useState(false);
   const [callback, setCallback] = useState('');
   const manager = accountRole === 'owner' || accountRole === 'admin';
+  const options = useTools(manager, accountId);
   const load = useCallback(async () => {
     const res = await fetch('/api/commerce', { cache: 'no-store' });
     const result = await res.json();
@@ -102,6 +104,32 @@ export default function Commerce() {
       setBusy(false);
     }
   }
+  async function run(input: Record<string, unknown>) {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      const response = await fetch('/api/commerce/tools', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...input, revision: data?.store?.revision }),
+      });
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(result.error || 'Verify operation status.');
+      toast.success(result.message);
+      if (input.action !== 'export') await load();
+      return true;
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : 'Verify provider status before retrying.'
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
   const store = data?.store;
   const threads = data?.threads ?? [];
   const carts = data?.carts ?? [];
@@ -132,6 +160,15 @@ export default function Commerce() {
         <p role="status">Loading store…</p>
       ) : (
         <>
+          {manager && (
+            <Tools
+              options={options}
+              store={store}
+              run={run}
+              busy={busy}
+              owner={accountRole === 'owner'}
+            />
+          )}
           {manager ? (
             <details
               key={store?.revision || 'new'}
@@ -290,7 +327,9 @@ export default function Commerce() {
                   >
                     Add product
                   </Button>
-                  <Button type="submit" disabled={busy}>Save catalogue</Button>
+                  <Button type="submit" disabled={busy}>
+                    Save catalogue
+                  </Button>
                 </div>
               </form>
             </details>
@@ -404,6 +443,16 @@ export default function Commerce() {
                         {new Date(c.created_at).toLocaleString()}
                       </p>
                       <div className="flex flex-wrap gap-2">
+                        {manager && (
+                          <CartTools
+                            cart={c}
+                            options={options}
+                            run={run}
+                            busy={busy}
+                            connected={!!store.sync_due}
+                            owner={accountRole === 'owner'}
+                          />
+                        )}
                         {c.state === 'new' && (
                           <Button
                             disabled={busy}

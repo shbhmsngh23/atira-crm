@@ -49,7 +49,8 @@ let total = 0;
 const flows = [],
   agents = [];
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const showCommerce=process.env.ATIRA_SHOW_COMMERCE==='1';
+  const browser = await chromium.launch({ channel:'chrome', headless: !showCommerce, slowMo:showCommerce?320:0 });
   try {
     const ctx = await browser.newContext({
       viewport: { width: 1380, height: 900 },
@@ -66,6 +67,9 @@ const flows = [],
     let workspacePolicy={enabled:true,current_ip:'192.0.2.18',allowed:[],mask_numbers:false};
     let shop=null,cartState='new'
     const commerceActions=[]
+    const exportsSent=[]
+    let due=null,finance=null,refundState=null
+    const stock={1234567890:{quantity:12,available:true}}
     const chat=randomUUID()
     db.agent_schedule=[];
     await ctx.route('**/*', async (r) => {
@@ -77,8 +81,18 @@ const flows = [],
       const send = (json) => r.fulfill({ json });
       const method = req.method();
       const data = req.postData() ? JSON.parse(req.postData()) : {};
+      if(path==='/api/commerce/tools'){
+        if(method==='GET')return send({contacts:[{id:'buyer',name:'Test Buyer',email:'buyer@example.invalid'}],templates:[{id:'recovery',name:'cart_resume',language:'en',body:'Complete checkout {{1}}. Reply STOP to opt out.'}]})
+        if(data.action==='export')exportsSent.push(data.target)
+        if(data.action==='connect'||data.action==='sync'){shop.sync_due=new Date().toISOString();shop.inventory=stock;shop.synced_at=new Date().toISOString()}
+        if(data.action==='schedule'){assert.equal(data.consent,true);due=new Date(Date.now()+3600000).toISOString()}
+        if(data.action==='cancel')due=null
+        if(data.action==='reconcile')finance={status:'PAID',total:'50.00',refunded:'0.00',currency:'INR',checked:new Date().toISOString(),refundable:true}
+        if(data.action==='refund'){assert.equal(data.amount,'50.00');refundState='submitted'}
+        return send({message:'QA · '+data.action+' complete'})
+      }
       if(path==='/api/commerce'){
-        if(method==='GET')return send({store:shop,threads:[{id:chat,contact:{name:'Buyer'}}],carts:[{id:'cart',conversation_id:chat,items:[{name:'Cup',quantity:2}],state:cartState,created_at:new Date().toISOString(),checkout_at:new Date(Date.now()-7200000).toISOString()}]})
+        if(method==='GET')return send({store:shop,threads:[{id:chat,contact:{name:'Buyer'}}],carts:[{id:'cart',conversation_id:chat,items:[{name:'Cup',quantity:2}],state:cartState,recovery_due:due,recovery_result:due?'scheduled':null,finance,refund_state:refundState,created_at:new Date().toISOString(),checkout_at:new Date(Date.now()-7200000).toISOString()}]})
         if(data.action==='import'){
           assert.equal(data.handle,'cup')
           return send({products:[{name:'Cup',variant:'1234567890',sku:'blue'}]})
@@ -281,7 +295,15 @@ const flows = [],
       return send({});
     });
     const p = await ctx.newPage();
-    p.setDefaultTimeout(4500);
+    p.setDefaultTimeout(showCommerce?12000:4500);
+    if(showCommerce)await p.addInitScript(()=>{
+      document.addEventListener('DOMContentLoaded',()=>{
+        const badge=document.createElement('div')
+        badge.style.cssText='position:fixed;bottom:6px;right:8px;z-index:100000;background:#152036;color:white;padding:8px 16px;border-radius:8px;font:14px system-ui;pointer-events:none'
+        badge.textContent='Atira QA · Simulated customers and providers'
+        document.body.append(badge)
+      })
+    });
     p.on('pageerror', (e) => {
       process.exitCode = 1;
       console.log('PAGE ERROR', e.message.slice(0, 120));
@@ -301,9 +323,11 @@ const flows = [],
           .slice(-450)
       );
     const exercise = async (name, fn) => {
+      if(showCommerce&&!name.startsWith("commerce "))return;
       try {
         await fn();
         console.log('PASS', name);
+        if(showCommerce)await p.waitForTimeout(12000);
       } catch (e) {
         process.exitCode = 1;
         console.log('FAIL', name, e.message.slice(0, 550));
@@ -518,12 +542,24 @@ const flows = [],
       await p.getByLabel('Meta retailer ID').fill('cup-blue')
       await p.getByLabel('Shopify variant ID').fill('1234567890')
       await click('Save catalogue')
+      await p.getByText('Shopify inventory and payments',{exact:true}).click()
+      await p.getByLabel('Shopify Admin API token').fill('synthetic-test-only')
+      p.once('dialog',d=>d.accept())
+      await click('Connect inventory')
+      await p.getByText('12 in stock').waitFor()
+      await click('Sync stock now')
+      await p.getByText('QA · sync complete').first().waitFor()
       await p.getByLabel('WhatsApp conversation').selectOption(chat)
       p.once('dialog',d=>d.accept())
       await click('Send product card')
       await p.getByText('Sent to WhatsApp',{exact:true}).first().waitFor()
       p.once('dialog',d=>d.accept())
       await click('Send checkout')
+      await p.getByText('Automate one reminder',{exact:true}).click()
+      await p.getByLabel('Recovery template').selectOption('recovery')
+      p.once('dialog',d=>d.accept())
+      await click('Schedule reminder')
+      await click('Cancel reminder')
       await click('Recovery review (1)')
       p.once('dialog',d=>d.dismiss())
       await click('Send one reminder')
@@ -534,6 +570,25 @@ const flows = [],
       await click('Show all carts')
       await p.getByText('Reminder sent',{exact:true}).waitFor()
       assert.deepEqual(commerceActions,['setup','product','checkout','remind'])
+      cartState='ordered'
+      await click('Refresh')
+      await click('Reconcile payment')
+      p.once('dialog',d=>d.accept('50.00'))
+      await click('Refund full payment')
+      await p.getByText('Refund · submitted').waitFor()
+      assert.equal(await button('Refund full payment').count(),0)
+      await p.getByText('Contact integrations',{exact:true}).click()
+      await p.getByLabel('Export contact').selectOption('buyer')
+      for(const [target,dest] of Object.entries({'HubSpot':'','Salesforce':'qa.my.salesforce.com','Zoho':'in','Google Sheets':'example_spreadsheet_id'})){
+       await p.getByLabel('Destination service').selectOption(target)
+       if(dest)await p.getByLabel('Destination identifier').fill(dest)
+       await p.getByLabel('Connector access token').fill('synthetic-test-only')
+       p.once('dialog',d=>d.accept())
+       await click('Export contact')
+       await p.waitForTimeout(500)
+       assert.equal(exportsSent.at(-1),target)
+       assert.equal(await p.getByLabel('Connector access token').inputValue(),'')
+      }
     })
     await exercise('broadcast audience', async () => {
       await go('/broadcasts/new');

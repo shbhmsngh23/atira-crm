@@ -56,6 +56,7 @@ beforeEach(() => {
           h.update(patch);
           return q;
         },
+        in:async()=>({error:null}),
         not: async () => {
           expect(filters).toMatchObject({
             account_id: account,
@@ -70,16 +71,17 @@ beforeEach(() => {
     },
   });
 });
-it('refuses mismatched shops and signatures, ignores changed checkout quantities', async () => {
+it('refuses mismatched shops and signatures, holds changed checkout quantities', async () => {
   expect((await send('two.myshopify.com')).status).toBe(401);
   expect((await send(shop, false)).status).toBe(401);
-  expect((await send(shop, true, 2)).status).toBe(204);
   expect(h.update).not.toHaveBeenCalled();
+  expect((await send(shop, true, 2)).status).toBe(204);
+  expect(h.update).toHaveBeenCalledWith(expect.objectContaining({state:'closed',recovery_due:null}));
 });
 it('records order creation only for the signed, attributed cart', async () => {
   expect((await send()).status).toBe(204);
   expect(h.update).toHaveBeenCalledWith({
     state: 'ordered',
-    shopify_order: '234',
+    shopify_order:'234',recovery_due:null,recovery_phone:null,recovery_result:'order received',
   });
 });

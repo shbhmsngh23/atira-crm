@@ -1,6 +1,10 @@
 export type Product = { sku: string; name: string; variant: string };
 export type Line = Product & { quantity: number };
 export type Cart = {
+  recovery_due?: string | null;
+  recovery_result?: string;
+  finance?: import('./admin').Finance;
+  refund_state?: string;
   id: string;
   conversation_id: string;
   shop: string;
@@ -109,6 +113,7 @@ export function checkoutUrl(cart: Cart, store: Store) {
 export function canRemind(cart: Cart, now: number) {
   return (
     cart.state === 'waiting' &&
+    !cart.recovery_due &&
     !!cart.checkout_at &&
     Date.parse(cart.checkout_at) + recoveryDelay <= now
   );
