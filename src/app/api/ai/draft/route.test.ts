@@ -121,3 +121,22 @@ it('blocks AI assistance in the extended manual support window', async () => {
   expect(h.reserve).not.toHaveBeenCalled();
   expect(h.generate).not.toHaveBeenCalled();
 });
+
+const assist = (input:object)=>POST(new Request('https://example.test/api/ai/draft',{method:'POST',body:JSON.stringify({conversation_id:'conversation',...input})}))
+it('summarizes recent chat without retrieving unrelated documents or using the draft',async()=>{
+ h.context.mockResolvedValueOnce([{role:'user',content:'Need support'}])
+ expect((await assist({action:'summary',text:'unsent'})).status).toBe(200)
+ expect(h.generate).toHaveBeenCalledWith(expect.objectContaining({systemPrompt:expect.stringContaining('private handover'),messages:[{role:'user',content:'Need support'}]}))
+ expect(h.knowledge).not.toHaveBeenCalled()
+ expect(h.settle).toHaveBeenCalledOnce()
+})
+it.each(['formal','shorten','warm','polish'])('edits only supplied text for %s',async action=>{
+ expect((await assist({action,text:'Hi'})).status).toBe(200)
+ expect(h.context).not.toHaveBeenCalled()
+ expect(h.knowledge).not.toHaveBeenCalled()
+ expect(h.generate).toHaveBeenCalledWith(expect.objectContaining({messages:[{role:'user',content:'Hi'}]}))
+})
+it('rejects conflicting, unknown and oversized edits before charging',async()=>{
+ for(const input of [{action:'summary',language:'Hindi'},{action:'constructor',text:'ok'},{action:'warm',text:'x'.repeat(1501)}])expect((await assist(input)).status).toBe(400)
+ expect(h.reserve).not.toHaveBeenCalled()
+})

@@ -97,3 +97,21 @@ Dashboard → Team performance filters the latest 20,000 messages in the rolling
 2. Roll out the application **and** the ECS template changes together. An image-only rollout will not configure the gateway. Keep task ingress restricted to the ALB, client ports off, forwarding in append mode and no proxy in front of the ALB. Otherwise do not enable ATIRA_TRUST_PROXY=alb-append. The final address appended by the ALB is signed into the short-lived database token. Never accept a caller-supplied identity header as an alternative.
 3. Set PGRST_DB_PRE_REQUEST=public.check_workspace_access on PostgREST. Test with bash tests/workspace-gateway.sh using a disposable offline Docker network. Confirm allowed and denied requests against staging, including an owner and agent, before configuring any real allowlist. Test the mask header on GET, POST and PATCH. Do not remove the hook while workspace restrictions are active.
 4. Include the owner's current public IP and a separate trusted recovery network. Use CIDR notation for ranges. Empty lists disable IP filtering. On lockout use an audited operator recovery with the verified workspace ID and owner approval. Restore only that workspace's previously authorized networks. Do not disable the global hook.
+
+## WATI comparison after 126eae0
+
+This pass compares the public [plan features](https://www.wati.io/pricing/), [inbox](https://www.wati.io/shared-team-inbox/), [favorites guide](https://support.wati.io/en/articles/11463017-how-to-mark-contacts-as-favorites-in-wati) and [campaign analytics](https://support.wati.io/en/articles/11463454-how-to-view-campaign-analytics) with the local CRM. Public descriptions do not establish implementation equivalence.
+
+| Workflow | Available in this revision | Remaining limits |
+| --- | --- | --- |
+| Prioritize conversations | Star a contact, filter favorites, sort by age or unread count, filter last activity by local date and save up to 20 views. | Per browser, workspace and user. No cross-device sync. Search and company values are excluded. Filters operate on the loaded conversations. |
+| AI editor | More → AI editor and summary. Rewrite for tone, length or grammar, translate, undo an edit or get a private brief from recent text messages. | Uses the existing AI plan, credits, channel model and 24-hour assistance window. No automatic send or permanent summary. No live AI call during local tests. |
+| Campaign performance | Compare creation dates in UTC, template and daily audience, sends, deliveries, reads, replies and failures. Export campaign rows or grouped failure reasons. | Status counters reflect current recorded events. No conversion attribution, cost, revenue or link tracking inferred from a read receipt. |
+| Analyze recipients | Search visible recipient fields and errors. Filter by delivery, engagement, retries, opt-outs or uncertainty. Export all matching rows. | CSV is for review. A segment is not new marketing consent. Retry controls remain campaign-wide. Database pages are read in batches of 500 and accumulated in memory. Changes during an export can require refreshing. |
+
+### Open work by dependency
+
+- [Channels](https://www.wati.io/omnichannel-inbox/) includes TikTok, RCS, email and live webchat. Atira's web widget opens WhatsApp. Additional transport adapters, identity reconciliation and channel-specific delivery tests are outstanding.
+- [Commerce and integrations](https://www.wati.io/integrations-library/) include Shopify, HubSpot, Salesforce, Zoho and Google Sheets. The public API and event webhooks do not establish native connector support. Consent-aware sync, credential rotation, replay and reconciliation need separate tests.
+- [Calling](https://www.wati.io/whatsapp-business-calling/) still requires a staged live caller, verified audio and hangup handling. No calling activation is part of this change.
+- AI quality scoring, internal knowledge chat, natural-language agent creation, campaign click tracking and conversion events remain separate work. Verify approved Meta permissions, SMS or messaging eligibility where applicable, billing, external signup and provider callbacks before launch.

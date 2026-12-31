@@ -21,6 +21,8 @@ import { buildSystemPrompt } from '@/lib/ai/defaults';
 import { latestUserMessage } from '@/lib/ai/query';
 import { logAiUsage } from '@/lib/ai/usage';
 import { supabaseAdmin } from '@/lib/ai/admin-client';
+import { privateResponse } from '@/lib/backend/response-privacy';
+import { editorInput, summaryPrompt } from '@/lib/ai/editor';
 import { translationInput } from '@/lib/ai/translation';
 import { AiError } from '@/lib/ai/types';
 
@@ -32,7 +34,7 @@ import { AiError } from '@/lib/ai/types';
  *
  * Returns editable text only. Platform-key drafts consume workspace AI credits.
  */
-export async function POST(request: Request) {
+async function handleDraft(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('agent');
     await requireFeature({ supabase, accountId }, 'ai');
@@ -88,7 +90,11 @@ export async function POST(request: Request) {
         { error: 'Reopen this conversation first.' },
         { status: 409 }
       );
-    const translation = translationInput(body.language, body.text);
+    const summary = body.action === 'summary';
+    const edit = editorInput(body.action,body.text);
+    if (body.action !== undefined && (body.language !== undefined || (!summary && !edit)))
+      return NextResponse.json({error:'Choose a valid action and enter up to 1,500 characters.'},{status:400});
+    const translation = edit ?? translationInput(body.language, body.text);
     if (body.language !== undefined && !translation)
       return NextResponse.json(
         {
@@ -156,7 +162,7 @@ export async function POST(request: Request) {
     // Ground the draft in the account's knowledge base (best-effort —
     // returns [] when there's no KB or retrieval fails).
     const knowledge =
-      translation ||
+      summary || translation ||
       (config.tools && !config.tools.includes('knowledge_search'))
         ? []
         : await retrieveKnowledge(
@@ -167,7 +173,7 @@ export async function POST(request: Request) {
           );
 
     const systemPrompt =
-      translation?.systemPrompt ??
+      summary ? summaryPrompt : translation?.systemPrompt ??
       buildSystemPrompt({
         userPrompt: config.systemPrompt,
         mode: 'draft',
@@ -250,3 +256,5 @@ export async function POST(request: Request) {
     return toErrorResponse(err);
   }
 }
+
+export const POST = privateResponse(handleDraft);

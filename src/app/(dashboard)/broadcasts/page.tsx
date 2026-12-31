@@ -3,6 +3,8 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/backend/client';
+import { CampaignReport } from '@/components/broadcasts/campaign-report';
+import { collectPages } from '@/lib/campaign-segments';
 import { Broadcast } from '@/types';
 import { Button } from '@/components/ui/button';
 import {
@@ -69,20 +71,24 @@ export default function BroadcastsPage() {
   // Used to kick off polling only while something is actively sending.
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const busy=useRef(false)
   async function fetchBroadcasts() {
+    if(busy.current)return
+    busy.current=true
     try {
       const supabase = createClient();
-      const { data, error: fetchError } = await supabase
-        .from('broadcasts')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (fetchError) throw fetchError;
-      setBroadcasts(data ?? []);
+      const rows=await collectPages<Broadcast>(async(offset,size)=>{
+        const {data,error}=await supabase.from('broadcasts').select('id,user_id,name,template_name,template_language,created_at,updated_at,status,total_recipients,sent_count,delivered_count,read_count,replied_count,failed_count,scheduled_at')
+          .order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+size-1)
+        if(error)throw error
+        return data??[]
+      })
+      setBroadcasts(rows)
+      setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : t('errorLoad'));
     } finally {
-      setLoading(false);
+      busy.current=false;setLoading(false);
     }
   }
 
@@ -198,6 +204,7 @@ export default function BroadcastsPage() {
         </GatedButton>
       </div>
 
+      {broadcasts.length>0&&<CampaignReport rows={broadcasts}/>}
       {broadcasts.length === 0 ? (
         <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-border bg-card">
           <Radio className="mb-3 h-10 w-10 text-muted-foreground" />

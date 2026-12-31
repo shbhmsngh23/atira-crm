@@ -94,6 +94,8 @@ const flows = [],
         return send(null);
       }
       if (path==='/api/ai/draft') {
+        if(data.action==='summary')return send({draft:'Private test summary'})
+        if(data.action==='shorten')return send({draft:'Short reply'})
         if(data.language==='Hindi'&&data.text==='Test reply')return send({draft:'जवाब'})
         return send({draft:'Test reply'})
       }
@@ -285,7 +287,7 @@ const flows = [],
         console.log('PASS', name);
       } catch (e) {
         process.exitCode = 1;
-        console.log('FAIL', name, e.message.slice(0, 140));
+        console.log('FAIL', name, e.message.slice(0, 550));
         await show();
       }
     };
@@ -464,10 +466,24 @@ const flows = [],
         {status:'failed',dispatch_started_at:now},
         {status:'pending',retry_after:new Date(Date.now()+600000).toISOString(),retry_count:1}
       ].map(r=>({...r,id:randomUUID(),broadcast_id:campaign,contact:db.contacts[0],created_at:now}));
+      await go('/broadcasts')
+      await p.getByLabel('Campaign template').selectOption('test')
+      await p.getByText(/Daily breakdown/).click()
+      const [summary]=await Promise.all([p.waitForEvent('download'),click('Export campaigns')])
+      assert.equal(summary.suggestedFilename(),'atira-campaigns.csv')
       await go('/broadcasts/'+campaign);
       await p.getByText(/1 delayed by Meta/).waitFor();
       await p.getByText(/1 in progress or awaiting/).waitFor();
       await p.getByText(/1 excluded by broadcast opt-out/).waitFor();
+      await p.getByLabel('Recipient segment').selectOption('optout')
+      assert.equal(await p.locator('tbody tr').count(),1)
+      const [csv]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:/Export CSV/i}).click()])
+      const {readFile}=await import('node:fs/promises')
+      const exported=await readFile(await csv.path(),'utf8')
+      assert.equal(exported.trim().split('\n').length,2)
+      assert(exported.includes('Broadcast opt-out'))
+      await p.getByLabel('Search recipients').fill('absent')
+      assert(await p.getByRole('button',{name:/Export CSV/i}).isDisabled())
       db.broadcasts=[]; db.broadcast_recipients=[];
     });
     await exercise('broadcast audience', async () => {
@@ -590,6 +606,19 @@ const flows = [],
       db.messages=[{id:randomUUID(),conversation_id,content_type:'text',content_text:'Support test',sender_type:'customer',created_at:at,status:'delivered'}]
       await go('/inbox?c='+conversation_id)
       if (channel==='whatsapp') {
+        await p.getByLabel('Favorite Mira',{exact:true}).click()
+        await p.getByLabel('Favorites only').click()
+        await p.getByLabel('Chat order').selectOption('oldest')
+        await p.getByText(/Saved views and dates/).click()
+        await p.getByLabel('View name').fill('Important')
+        await click('Save view')
+        await go('/inbox?c='+conversation_id)
+        await p.getByText(/Saved views and dates/).click()
+        await click('Important')
+        assert.equal(await p.getByLabel('Chat order').inputValue(),'oldest')
+        assert.equal(await p.getByLabel('Favorite Mira',{exact:true}).getAttribute('aria-pressed'),'true')
+        await p.getByLabel('Delete view Important').click()
+        await p.getByText(/Saved views and dates/).click()
         for (const restricted of [true,false]) {
           await p.getByRole('button',{name:'Open', exact:true}).last().click();
           p.once('dialog', dialog=>dialog.accept());
@@ -614,7 +643,16 @@ const flows = [],
       await action('Cancel timer')
       await region.getByLabel('Resume AI after takeover').waitFor()
       await p.getByTitle('More',{exact:true}).click()
-      await p.getByText('Translate draft',{exact:true}).click()
+      await p.getByText('AI editor and summary',{exact:true}).click()
+      await click('Summarize chat')
+      await p.getByText('Private test summary',{exact:true}).waitFor()
+      await p.getByLabel('Dismiss summary').click()
+      await p.getByTitle('More',{exact:true}).click()
+      await p.getByText('AI editor and summary',{exact:true}).click()
+      await p.getByLabel('Edit draft with AI').selectOption('shorten')
+      await click('Undo AI edit')
+      await p.getByTitle('More',{exact:true}).click()
+      await p.getByText('AI editor and summary',{exact:true}).click()
       await p.getByLabel('Translate draft into').selectOption('Hindi')
       await p.waitForFunction(()=>Array.from(document.querySelectorAll('textarea')).some(el=>el.value==='जवाब'))
       assert.equal(db.messages.length,1)

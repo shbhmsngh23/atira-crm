@@ -23,6 +23,7 @@ import {
   MessageSquareDashed,
   Zap,
 } from "lucide-react";
+import { styles, type Assistance } from "@/lib/ai/editor";
 import { languages } from "@/lib/ai/translation";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -148,6 +149,8 @@ export function MessageComposer({
 
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [brief,setBrief]=useState('');
+  const [original,setOriginal]=useState<{before:string;after:string}|null>(null);
   const [translate, setTranslate] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -262,14 +265,14 @@ export function MessageComposer({
   // Ask the AI assistant for a suggested reply and drop it into the
   // composer for the agent to edit. Platform credits can be consumed, but
   // nothing is sent until the agent hits Send.
-  const handleDraft = useCallback(async (language?: string) => {
+  const handleDraft = useCallback(async (language?: string,action?:Assistance) => {
     if (drafting || humanSupport || sessionExpired || readOnly) return;
     setDrafting(true);
     try {
       const res = await fetch("/api/ai/draft", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversation_id: conversationId,...(language ? {language,text}: {}) }),
+        body: JSON.stringify({ conversation_id: conversationId,...(language ? {language,text}: {}),...(action ? {action,text:action==="summary"?undefined:text}: {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -285,10 +288,12 @@ export function MessageComposer({
         toast.error(t("draftEmpty"));
         return;
       }
+      if(action==='summary'){setBrief(draftText);setTranslate(false);return}
       if(textareaRef.current?.value!==text) {
         toast.error("Your draft changed. Run the request again to keep your edits.");
         return;
       }
+      setOriginal(text ? {before:text,after:draftText}:null);
       setText(draftText);
       setTranslate(false);
       // Let the textarea grow to fit and drop the cursor at the end so
@@ -605,6 +610,23 @@ export function MessageComposer({
         }}
       />
 
+      {!draft && !recording && !readOnly && <>
+          {!translate && !humanSupport && !sessionExpired && (brief||original?.after===text) && <aside aria-label="Private AI assistance" className="mb-2 max-h-56 overflow-auto rounded-lg border bg-card p-3 text-sm shadow-md">
+            {brief&&<><button type="button" className="float-right" aria-label="Dismiss summary" onClick={()=>setBrief('')}><X size={16}/></button><strong>Private summary · recent messages</strong><p className="whitespace-pre-wrap">{brief}</p></>}
+            {original?.after===text&&<button type="button" className="text-primary underline" onClick={()=>{setText(original.before);setOriginal(null);requestAnimationFrame(adjustHeight)}}>Undo AI edit</button>}
+          </aside>}
+          {translate && !humanSupport && !sessionExpired && <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 shadow-md">
+            <span className="flex-1 text-xs">Review AI suggestions before sending. Platform credits may apply.</span>
+            <button type="button" className="rounded border px-2 py-1 text-xs" disabled={drafting} onClick={()=>void handleDraft(undefined,'summary')}>Summarize chat</button>
+            <select aria-label="Edit draft with AI" value="" disabled={drafting||!text.trim()} className="rounded border bg-background p-1 text-sm" onChange={e=>void handleDraft(undefined,e.target.value as Assistance)}>
+            <option value="" disabled>Edit draft</option>{Object.entries(styles).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select><span className="sr-only">Translation</span>
+            <select value="" aria-label="Translate draft into" disabled={drafting||!text.trim()} className="rounded border bg-background p-1 text-sm" onChange={e=>void handleDraft(e.target.value)}>
+              <option value="" disabled>Choose language</option>
+              {languages.map(lang=><option key={lang} value={lang}>{lang}</option>)}
+            </select>
+            <button type="button" aria-label="Close translation" onClick={()=>setTranslate(false)}><X size={14}/></button>
+          </div>}
+      </>}
       {draft ? (
         <MediaDraftPreview
           draft={draft}
@@ -679,14 +701,6 @@ export function MessageComposer({
             </DropdownMenuContent>
           </DropdownMenu>}
 
-          {translate && !humanSupport && !sessionExpired && <div className="absolute bottom-full left-2 right-2 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 shadow-md">
-            <span className="flex-1 text-xs">Translate the text below with AI. Review it before sending. Platform credits may apply.</span>
-            <select value="" aria-label="Translate draft into" disabled={drafting||!text.trim()} className="rounded border bg-background p-1 text-sm" onChange={e=>void handleDraft(e.target.value)}>
-              <option value="" disabled>Choose language</option>
-              {languages.map(lang=><option key={lang} value={lang}>{lang}</option>)}
-            </select>
-            <button type="button" aria-label="Close translation" onClick={()=>setTranslate(false)}><X size={14}/></button>
-          </div>}
           {/* + menu — interactive messages + quick replies. Gated on the
               24h window like free-form text (interactive requires it). */}
           <DropdownMenu>
@@ -708,7 +722,7 @@ export function MessageComposer({
                 <MessageSquareDashed className="mr-2 h-4 w-4" />
                 {t("interactiveMessage")}
               </DropdownMenuItem>}
-              {!humanSupport && <DropdownMenuItem disabled={drafting} onClick={()=>setTranslate(true)}>Translate draft</DropdownMenuItem>}
+              {!humanSupport && <DropdownMenuItem disabled={drafting} onClick={()=>setTranslate(true)}>AI editor and summary</DropdownMenuItem>}
               <DropdownMenuItem onClick={() => setQuickReplyOpen(true)}>
                 <Zap className="mr-2 h-4 w-4" />
                 {t("quickReplies")}

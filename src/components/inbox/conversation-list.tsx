@@ -10,7 +10,9 @@ import {
 } from "@/lib/inbox/conversations";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
-import { Search, ChevronDown, X, Camera, MessageCircle } from "lucide-react";
+import { usePersonalViews } from "./use-personal-views";
+import { orderInbox,preferenceKey,type View } from "@/lib/inbox/personal-views";
+import { Star, Search, ChevronDown, X, Camera, MessageCircle } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
@@ -64,7 +66,15 @@ export function ConversationList({
     { label: t("filterClosed"), value: "closed" },
   ], [t]);
 
-  const { user } = useAuth();
+  const { user,accountId } = useAuth();
+  const key=preferenceKey(accountId,user?.id)
+  const {prefs,update}=usePersonalViews(key)
+  const favorites=useMemo(()=>new Set(prefs.favorites),[prefs])
+  const [starred,setStarred]=useState(false)
+  const [order,setOrder]=useState('latest')
+  const [since,setSince]=useState('')
+  const [until,setUntil]=useState('')
+  const [name,setName]=useState('')
   const [channel, setChannel] = useState("all");
   const [assignee, setAssignee] = useState("all");
   const [search, setSearch] = useState("");
@@ -77,6 +87,11 @@ export function ConversationList({
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<string | null>(null);
 
+  function apply(view?:View){
+   setChannel(view?.channel??'all');setAssignee(view?.assignee??'all');setFilter(view?.filter??'all')
+   setSelectedCompany(null);setSearch('');setSelectedTagIds(view?.tags??[])
+   setOrder(view?.order??'latest');setStarred(view?.starred??false);setSince(view?.since??'');setUntil(view?.until??'')
+  }
   // Keep the latest callback in a ref so the fetch effect below can
   // have a stable, empty-dep identity. Previously the fetch useCallback
   // depended on `onConversationsLoaded`, which depends on the parent's
@@ -164,6 +179,7 @@ export function ConversationList({
 
   const filtered = useMemo(() => {
     let result = conversations.filter(conv =>
+      (!starred || favorites.has(conv.contact_id)) &&
       (channel === "all" || channel === (conv.channel || "whatsapp")) &&
       (assignee === "all" || (assignee === "queue" ? conv.status !== "closed" && !!conv.ai_autoreply_disabled && !conv.assigned_agent_id : assignee === "mine" ? Boolean(user?.id) && conv.assigned_agent_id === user?.id : !conv.assigned_agent_id))
     );
@@ -194,8 +210,8 @@ export function ConversationList({
       });
     }
 
-    return result.sort((a,b) => Date.parse(b.last_message_at || b.created_at) - Date.parse(a.last_message_at || a.created_at));
-  }, [conversations, filter, search, selectedTagIds, selectedCompany, channel, assignee, user?.id]);
+    return orderInbox(result,order,since,until);
+  }, [conversations, favorites, starred, order, since, until, filter, search, selectedTagIds, selectedCompany, channel, assignee, user?.id]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>
@@ -232,7 +248,25 @@ export function ConversationList({
     // row with the thread + contact sidebar.
     <div className="flex h-full w-full flex-col border-r border-border bg-card lg:w-80">
       {/* Search + Filter */}
-      <div className="space-y-2 border-b border-border p-3">
+      <div className="max-h-[55%] overflow-y-auto space-y-2 border-b border-border p-3">
+        <div className="flex items-center gap-2 text-xs">
+          <button disabled={!key} aria-label="Favorites only" aria-pressed={starred} className="rounded border p-1.5 aria-pressed:bg-amber-100 aria-pressed:text-amber-800" onClick={()=>setStarred(!starred)}><Star size={15} fill={starred?'currentColor':'none'}/></button>
+          <select aria-label="Chat order" className="min-w-0 flex-1 rounded border bg-background p-1" value={order} onChange={e=>setOrder(e.target.value)}><option value="latest">Newest first</option><option value="oldest">Oldest first</option><option value="unread">Most unread</option></select>
+          <button onClick={()=>apply()} className="text-muted-foreground">Reset</button>
+        </div>
+        <details className="text-xs"><summary className="cursor-pointer">Saved views and dates ({filtered.length})</summary>
+         <div className="space-y-2 pt-2">
+          <div className="grid grid-cols-2 gap-1">
+           <label>Active from<input className="w-full rounded border p-1" type="date" value={since} max={until} onChange={e=>setSince(e.target.value)}/></label>
+           <label>Through<input className="w-full rounded border p-1" type="date" value={until} min={since} onChange={e=>setUntil(e.target.value)}/></label>
+          </div>
+          {since&&until&&since>until&&<p role="alert">Choose an end date after the start date.</p>}
+          <p className="text-muted-foreground">Last activity in local time. Views and favorites stay on this device. Search and company are excluded.</p>
+          <div className="flex gap-2"><input aria-label="View name" placeholder="View name" className="min-w-0 flex-1 rounded border p-1" value={name} maxLength={40} onChange={e=>setName(e.target.value)}/>
+          <button disabled={!key||!name.trim()||prefs.views.length>=20||prefs.views.some(v=>v.name===name.trim())||!!(since&&until&&since>until)} className="text-primary disabled:opacity-50" onClick={()=>{update({...prefs,views:[...prefs.views,{name:name.trim(),channel,assignee,filter,order,starred,tags:selectedTagIds,since,until}]});setName('')}}>Save view</button></div>
+          {prefs.views.map(v=><div key={v.name} className="flex items-center gap-2"><button className="flex-1 truncate text-left text-primary" onClick={()=>apply(v)}>{v.name}</button><button aria-label={'Delete view '+v.name} onClick={()=>update({...prefs,views:prefs.views.filter(item=>item!==v)})}><X size={16}/></button></div>)}
+         </div>
+        </details>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -429,13 +463,14 @@ export function ConversationList({
         ) : (
           <div className="flex flex-col">
             {filtered.map((conv) => (
-              <ConversationItem
-                key={conv.id}
+              <div key={conv.id} className="flex items-center">
+              <button className="pl-2 text-muted-foreground aria-pressed:text-amber-500" disabled={!key||!conv.contact_id} aria-label={'Favorite '+(conv.contact?.name||'contact')} aria-pressed={favorites.has(conv.contact_id)} onClick={()=>update({...prefs,favorites:favorites.has(conv.contact_id)?prefs.favorites.filter(id=>id!==conv.contact_id):[...prefs.favorites,conv.contact_id]})}><Star size={15} fill={favorites.has(conv.contact_id)?'currentColor':'none'}/></button>
+              <div className="min-w-0 flex-1"><ConversationItem
                 conversation={conv}
                 isActive={conv.id === activeConversationId}
                 onSelect={handleSelect}
                 t={t}
-              />
+              /></div></div>
             ))}
           </div>
         )}

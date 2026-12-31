@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {failureReasons,collectPages,inSegment,segmentLabels} from '@/lib/campaign-segments';
+import { useRef,useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/backend/client';
 import { readyForDelivery } from '@/lib/whatsapp/broadcast-retry';
@@ -177,7 +178,13 @@ export default function BroadcastDetailPage() {
     'pending' | 'failed' | null
   >(null);
 
+  const [segment,setSegment]=useState('all')
+  const [query,setQuery]=useState('')
+  const [visible,setVisible]=useState(100)
+  const running=useRef<string|null>(null)
   const fetchData = useCallback(async () => {
+    if(running.current===broadcastId)return
+    running.current=broadcastId
     try {
       const supabase = createClient();
 
@@ -188,20 +195,22 @@ export default function BroadcastDetailPage() {
         .single();
 
       if (bcError) throw bcError;
-      setBroadcast(bc);
-
-      const { data: recs, error: recsError } = await supabase
-        .from('broadcast_recipients')
-        .select('*, contact:contacts(*)')
-        .eq('broadcast_id', broadcastId)
-        .order('created_at', { ascending: false });
-
-      if (recsError) throw recsError;
-      setRecipients(recs ?? []);
+      const all=await collectPages(async(offset,size)=>{
+        const {data,error}=await supabase.from('broadcast_recipients')
+          .select('id,broadcast_id,contact_id,status,created_at,sent_at,delivered_at,read_at,replied_at,error_message,retry_count,retry_after,dispatch_started_at,whatsapp_message_id,contact:contacts(name,phone)')
+          .eq('broadcast_id',broadcastId).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+size-1)
+        if(error)throw error
+        return (data??[]) as unknown as BroadcastRecipient[]
+      })
+      if(running.current!==broadcastId)return
+      setBroadcast(bc)
+      setRecipients(all)
+      setError(null)
     } catch (err) {
+      if(running.current!==broadcastId)return
       setError(err instanceof Error ? err.message : t('notFound'));
     } finally {
-      setLoading(false);
+      if(running.current===broadcastId){running.current=null;setLoading(false)}
     }
   }, [broadcastId, t]);
 
@@ -218,13 +227,13 @@ export default function BroadcastDetailPage() {
     return () => clearInterval(timer);
   }, [isSending, fetchData]);
 
-  const filteredRecipients = useMemo(
-    () =>
-      statusFilter === 'all'
-        ? recipients
-        : recipients.filter((r) => r.status === statusFilter),
-    [recipients, statusFilter],
-  );
+  const reasons=useMemo(()=>failureReasons(recipients),[recipients])
+  const filteredRecipients = useMemo(()=>{
+    const term=query.trim().toLowerCase()
+    const now=Date.now()
+    return recipients.filter(r=>(statusFilter==='all'||r.status===statusFilter)&&inSegment(r,segment,now)&&
+      (!term||[r.contact?.name,r.contact?.phone,r.error_message].some(v=>v?.toLowerCase().includes(term))))
+  },[query,recipients,statusFilter,segment])
 
   function handleExport() {
     if (!broadcast) return;
@@ -235,16 +244,16 @@ export default function BroadcastDetailPage() {
       t('table.sent'),
       t('table.delivered'),
       t('table.read'),
-      t('table.error'), 'Retries scheduled', 'Retry eligible (UTC)', 'Dispatch started (UTC)',
+      'Replied (UTC)', t('table.error'), 'Retries scheduled', 'Retry eligible (UTC)', 'Dispatch started (UTC)',
     ];
-    const rows = recipients.map((r) => [
+    const rows = filteredRecipients.map((r) => [
       r.contact?.name ?? '',
       r.contact?.phone ?? '',
       r.status,
       r.sent_at ?? '',
       r.delivered_at ?? '',
       r.read_at ?? '',
-      r.error_message ?? '', String(r.retry_count ?? 0),
+      r.replied_at ?? '',r.error_message ?? '', String(r.retry_count ?? 0),
       r.status === 'pending' && r.retry_count && r.retry_after ? new Date(r.retry_after).toISOString() : '',
       r.dispatch_started_at ? new Date(r.dispatch_started_at).toISOString() : '',
     ]);
@@ -573,12 +582,25 @@ export default function BroadcastDetailPage() {
       </div>
 
       <FunnelChart steps={funnelSteps} />
+      {reasons.length>0&&<details className="rounded-xl border bg-card p-4 text-sm">
+        <summary className="cursor-pointer font-medium">Delivery failure reasons</summary>
+        <div className="my-3 max-h-56 overflow-auto">{reasons.map(([reason,count])=><div key={reason} className="flex justify-between gap-4 border-b py-2"><span className="break-all">{reason}</span><strong>{count}</strong></div>)}</div>
+        <Button variant="outline" size="sm" onClick={()=>downloadBlob('failure-reasons-'+broadcastId+'.csv',toCsv([['Reason','Recipients'],...reasons.map(([reason,count])=>[reason,String(count)])]))}>Export failure reasons</Button>
+      </details>}
 
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <select aria-label="Recipient segment" className="rounded-md border bg-background p-2" value={segment} onChange={e=>{setSegment(e.target.value);setStatusFilter('all');setVisible(100)}}>
+        {Object.entries(segmentLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select>
+        <input className="min-w-0 flex-1 rounded-md border bg-background p-2" aria-label="Search recipients" placeholder="Search name, phone or error" value={query} onChange={e=>{setQuery(e.target.value);setVisible(100)}}/>
+        <Button variant="outline" onClick={()=>void fetchData()}>Refresh results</Button>
+        <span className="basis-full text-xs text-muted-foreground">CSV includes all matching recipients. Receipt filters use recorded events only. Retry actions apply to the whole campaign.</span>
+      </div>
       {/* Recipients Table */}
       <div className="rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
           <h2 className="text-sm font-medium text-foreground">
-            {statusFilter !== 'all'
+            {statusFilter !== 'all'||segment!=='all'||query.trim()
               ? t('recipientsHeader', { filtered: filteredRecipients.length, total: recipients.length })
               : t('recipientsHeaderAll', { total: recipients.length })}
           </h2>
@@ -628,7 +650,7 @@ export default function BroadcastDetailPage() {
               variant="outline"
               size="sm"
               onClick={handleExport}
-              disabled={recipients.length === 0}
+              disabled={filteredRecipients.length === 0}
               className="border-border text-muted-foreground hover:bg-muted"
             >
               <Download className="h-3.5 w-3.5" />
@@ -660,7 +682,7 @@ export default function BroadcastDetailPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredRecipients.map((recipient) => {
+                {filteredRecipients.slice(0,visible).map((recipient) => {
                   const rStatus = getRecipientStatus(recipient.status);
                   return (
                     <TableRow key={recipient.id} className="border-border">
@@ -700,6 +722,7 @@ export default function BroadcastDetailPage() {
                 })}
               </TableBody>
             </Table>
+            {visible<filteredRecipients.length&&<Button className="m-3" variant="outline" onClick={()=>setVisible(n=>n+100)}>Show more recipients</Button>}
           </div>
         )}
       </div>
