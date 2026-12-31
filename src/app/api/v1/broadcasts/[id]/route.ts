@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 // ============================================================
 // GET /api/v1/broadcasts/{id} — broadcast status + counts
 // (scope: broadcasts:send).
@@ -11,7 +12,7 @@
 import { requireApiKey } from '@/lib/auth/api-context';
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 
-export async function GET(
+async function handleGET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -39,3 +40,5 @@ export async function GET(
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = privateResponse(handleGET)

@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 // ============================================================
 // GET /api/v1/conversations — list conversations (scope: conversations:read)
 //
@@ -20,7 +21,7 @@ import {
 import { serializeConversation } from '@/lib/api/v1/conversations';
 import type { Conversation } from '@/types';
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'conversations:read');
     const { limit, cursor } = parseListParams(request);
@@ -64,3 +65,5 @@ export async function GET(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = privateResponse(handleGET)

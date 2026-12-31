@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { sendReactionMessage } from '@/lib/whatsapp/meta-api';
@@ -18,7 +19,7 @@ import {
  * (delete on empty emoji). Customer-side reactions are handled by the
  * webhook — this route only writes `actor_type = 'agent'` rows.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     // Reacting is a write operation (`canSendMessages`), and it pushes the
     // reaction to Meta before mirroring it locally — so, as on /send, a
@@ -172,3 +173,5 @@ export async function POST(request: Request) {
     return toErrorResponse(error);
   }
 }
+
+export const POST = privateResponse(handlePOST)

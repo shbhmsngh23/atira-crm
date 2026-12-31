@@ -24,7 +24,7 @@ interface Calls {
   rpcs: { name: string; args: Record<string, unknown> }[];
 }
 
-function makeDb(rows: Row[], calls: Calls) {
+function makeDb(rows: Row[], calls: Calls, mask=false) {
   const from = () => {
     let mode: 'select' | 'update' = 'select';
     let payload: Record<string, unknown> = {};
@@ -49,6 +49,7 @@ function makeDb(rows: Row[], calls: Calls) {
     return b;
   };
   const rpc = (name: string, args: Record<string, unknown>) => {
+    if(name==='integration_mask_numbers') return Promise.resolve({data:mask,error:null});
     calls.rpcs.push({ name, args });
     return Promise.resolve({ data: null, error: null });
   };
@@ -133,3 +134,13 @@ describe('dispatchWebhookEvent', () => {
     expect(calls.updates).toHaveLength(0);
   });
 });
+
+it('masks event data before signing without changing the original message',async()=>{
+ const send=vi.fn().mockResolvedValue({ok:true,status:200})
+ vi.stubGlobal('fetch',send)
+ const input={contact:{phone:'15550001234'},text:'hello 15550001234'}
+ await dispatchWebhookEvent(makeDb([{id:'a',url:'https://a.test/hook',secret:'s'}],emptyCalls(),true),'acct','message.received',input)
+ expect(send).toHaveBeenCalledOnce()
+ expect(send.mock.calls[0][1].body).not.toContain('15550001234')
+ expect(input.contact.phone).toBe('15550001234')
+})

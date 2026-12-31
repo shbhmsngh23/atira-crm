@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/backend/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -24,7 +25,7 @@ import { sendMessengerText } from '@/lib/messenger/send'
 // endpoint reuses. This route is a thin adapter: resolve the
 // conversation, delegate, then map `SendMessageError` back onto the
 // dashboard's internal `{ error }` shape.
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     // Requires the 'agent' role, matching both `canSendMessages` and the
     // `messages_modify` RLS policy (migration 017).
@@ -262,3 +263,5 @@ async function findOrCreateConversation(
 
   return created.id
 }
+
+export const POST = privateResponse(handlePOST)

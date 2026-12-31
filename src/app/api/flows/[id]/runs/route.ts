@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/backend/server'
 
@@ -16,7 +17,7 @@ import { createClient } from '@/lib/backend/server'
  * Limited to the 50 most recent runs. Pagination can come later;
  * the dashboard surface here is for debugging, not heavy querying.
  */
-export async function GET(
+async function handleGET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -84,3 +85,5 @@ export async function GET(
     events,
   })
 }
+
+export const GET = privateResponse(handleGET)

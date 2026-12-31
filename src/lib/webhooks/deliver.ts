@@ -43,6 +43,9 @@ interface EndpointRow {
  * Deliver `event` (+ `data`) to every active endpoint of `accountId`
  * subscribed to it. Never throws.
  */
+import { integrationMask } from '@/lib/backend/response-privacy';
+import { redactPhones } from '@/lib/backend/workspace-privacy';
+
 export async function dispatchWebhookEvent(
   db: SupabaseClient,
   accountId: string,
@@ -68,7 +71,7 @@ export async function dispatchWebhookEvent(
       event,
       occurred_at: new Date().toISOString(),
       account_id: accountId,
-      data,
+      data: await integrationMask(db,accountId) ? redactPhones(data) : data,
     });
     const tsSeconds = Math.floor(Date.now() / 1000);
 

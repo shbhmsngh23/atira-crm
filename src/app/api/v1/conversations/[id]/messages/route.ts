@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 // ============================================================
 // GET /api/v1/conversations/{id}/messages — list a conversation's
 // messages (scope: messages:read), newest first, keyset-paginated.
@@ -16,7 +17,7 @@ import {
 import { serializeMessage } from '@/lib/api/v1/conversations';
 import type { Message } from '@/types';
 
-export async function GET(
+async function handleGET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -63,3 +64,5 @@ export async function GET(
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = privateResponse(handleGET)

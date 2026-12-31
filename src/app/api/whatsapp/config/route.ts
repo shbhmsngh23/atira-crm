@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { isAllowedAppOrigin } from '@/lib/backend/origin'
@@ -50,7 +51,7 @@ async function resolveAccountId(
  *   { connected: false, reason: 'meta_api_error',   message: '...',
  *     meta: { code, subcode, fbtrace_id, step, field, message } }
  */
-export async function GET() {
+async function handleGET() {
   try {
     const supabase = await createClient()
 
@@ -246,3 +247,5 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({success: true})
   } catch (error) { return toErrorResponse(error) }
 }
+
+export const GET = privateResponse(handleGET)

@@ -166,10 +166,10 @@ export function ContactForm({
         const { error } = await supabase
           .from('contacts')
           .update({
-            name: name.trim() || null,
+            ...(name !== (contact?.name ?? '') ? { name: name.trim() || null } : {}),
             ...(phoneChanged ? { phone: phone.trim() } : {}),
-            email: email.trim() || null,
-            company: company.trim() || null,
+            ...(email !== (contact?.email ?? '') ? { email: email.trim() || null } : {}),
+            ...(company !== (contact?.company ?? '') ? { company: company.trim() || null } : {}),
             updated_at: new Date().toISOString(),
           })
           .eq('id', contactId);

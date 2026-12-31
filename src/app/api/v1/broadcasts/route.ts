@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 // ============================================================
 // POST /api/v1/broadcasts — launch a template broadcast
 // (scope: broadcasts:send).
@@ -38,7 +39,7 @@ import { resolveAuditUserId, ContactError } from '@/lib/api/v1/contacts';
 import { createBroadcast, BroadcastError } from '@/lib/whatsapp/broadcast-core';
 import { runBroadcastDelivery } from '@/lib/whatsapp/broadcast-queue';
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'broadcasts:send');
 
@@ -104,3 +105,5 @@ export async function POST(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const POST = privateResponse(handlePOST)

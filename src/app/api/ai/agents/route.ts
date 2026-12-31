@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { requireFeature } from '@/lib/billing/server'
@@ -34,7 +35,7 @@ function parseTools(value: unknown): AiAgentTool[] | null {
 }
 
 /** List agents without ever returning their encrypted provider credentials. */
-export async function GET() {
+async function handleGET() {
   try {
     const { supabase, accountId } = await requireRole('agent')
     const [{ data, error }, { data: models, error: modelsError }, { data: wallet }] = await Promise.all([
@@ -64,7 +65,7 @@ export async function GET() {
 }
 
 /** Create an agent with a validated provider key and explicit channel/tool scope. */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
     await requireFeature({ supabase, accountId }, 'ai')
@@ -161,3 +162,7 @@ export async function POST(request: Request) {
     return toErrorResponse(error)
   }
 }
+
+export const GET = privateResponse(handleGET)
+
+export const POST = privateResponse(handlePOST)

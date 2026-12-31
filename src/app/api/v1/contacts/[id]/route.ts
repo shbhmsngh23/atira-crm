@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 // ============================================================
 // GET   /api/v1/contacts/{id} — read a contact  (scope: contacts:read)
 // PATCH /api/v1/contacts/{id} — update a contact (scope: contacts:write)
@@ -17,7 +18,7 @@ import {
   ContactError,
 } from '@/lib/api/v1/contacts';
 
-export async function GET(
+async function handleGET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -32,7 +33,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -100,3 +101,7 @@ export async function PATCH(
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = privateResponse(handleGET)
+
+export const PATCH = privateResponse(handlePATCH)

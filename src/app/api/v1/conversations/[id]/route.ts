@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 // ============================================================
 // GET /api/v1/conversations/{id} — read one conversation
 // (scope: conversations:read). Account-scoped: a foreign id → 404.
@@ -12,7 +13,7 @@ import {
 import { serializeConversation } from '@/lib/api/v1/conversations';
 import type { Conversation } from '@/types';
 
-export async function GET(
+async function handleGET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -38,3 +39,5 @@ export async function GET(
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = privateResponse(handleGET)

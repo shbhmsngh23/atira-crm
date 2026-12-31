@@ -333,6 +333,25 @@ const flows = [],
       assert(await p.getByLabel(/Mask contact phone/).isChecked());
       assert.equal(await p.getByLabel(/Allowed IP addresses/).inputValue(),'192.0.2.0/24');
     });
+    await exercise('channel reporting, response target and daily export', async()=>{
+      const previous=db.messages
+      try{
+        const sample={conversation_id:randomUUID(),sender_id:id,conversations:{channel:'instagram'},status:'sent'}
+        db.messages=[{...sample,id:randomUUID(),sender_type:'agent',created_at:new Date(Date.now()-1000).toISOString()},{...sample,id:randomUUID(),sender_type:'customer',created_at:new Date(Date.now()-125000).toISOString()}]
+        await go('/dashboard')
+        await p.getByLabel('Report channel').selectOption('instagram')
+        await p.locator('label').filter({hasText:/^Target/}).locator('select').selectOption('1')
+        const target=p.getByText('Answered on time',{exact:true}).locator('..').locator('strong')
+        await target.getByText('0%',{exact:true}).waitFor()
+        await p.locator('label').filter({hasText:/^Target/}).locator('select').selectOption('5')
+        assert.equal(await target.textContent(),'100%')
+        await p.getByText('Daily activity',{exact:true}).click()
+        const [file]=await Promise.all([p.waitForEvent('download'),click('Export daily CSV')])
+        assert.equal(file.suggestedFilename(),'atira-daily-instagram-5min.csv')
+        await p.getByLabel('Report channel').selectOption('messenger')
+        assert(await p.getByRole('button',{name:'Export daily CSV'}).isDisabled())
+      }finally{db.messages=previous}
+    })
     await exercise('WhatsApp ad attribution and export', async () => {
       await go('/dashboard');
       await p.getByText('Click-to-WhatsApp ads', {exact:false}).first().click();

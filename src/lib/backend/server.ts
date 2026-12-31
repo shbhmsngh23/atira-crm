@@ -1,4 +1,5 @@
 import "server-only";
+import { observePolicy } from "./response-privacy";
 
 import { createHmac } from "node:crypto";
 import { PostgrestClient } from "@supabase/postgrest-js";
@@ -13,7 +14,11 @@ async function createServerDatabaseClient(session: Awaited<ReturnType<typeof rea
   if (!session) return null;
   try {
     const token = await issuePostgrestToken(session.accessClaims, role);
-    return new PostgrestClient(POSTGREST_URL, { headers: { Authorization: `Bearer ${token}` } });
+    return new PostgrestClient(POSTGREST_URL, { fetch: async (input,init) => {
+      const response = await fetch(input,{...init,cache:'no-store'});
+      observePolicy(response.headers.get('x-atira-mask'));
+      return response;
+    }, headers: { Authorization: `Bearer ${token}` } });
   } catch {
     return null;
   }

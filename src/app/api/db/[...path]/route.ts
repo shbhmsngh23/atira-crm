@@ -1,4 +1,4 @@
-import { phoneAliases, redactPhones } from "@/lib/backend/workspace-privacy";
+import { containsMask, phoneAliases, redactPhones } from "@/lib/backend/workspace-privacy";
 import { NextRequest } from "next/server";
 import type { JWTPayload } from "jose";
 import { authCookieNames, issuePostgrestToken, verifyCognitoAccessToken, verifyCognitoIdToken } from "@/lib/backend/cognito";
@@ -37,10 +37,17 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     headers.set("authorization", `Bearer ${dbToken}`);
     headers.set("accept-profile", request.headers.get("accept-profile") ?? "public");
     headers.set("content-profile", request.headers.get("content-profile") ?? "public");
+    const payload = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+    if(payload?.byteLength && headers.get('content-type')?.includes('json')) {
+      let parsed;
+      try { parsed=JSON.parse(new TextDecoder().decode(payload)) }
+      catch { return Response.json({message:'Invalid JSON'},{status:400}) }
+      if(containsMask(parsed))return Response.json({message:'Remove masked values before saving.'},{status:422})
+    }
     const upstream = await fetch(target, {
       method: request.method,
       headers,
-      body: ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer(),
+      body: payload,
       cache: "no-store",
     });
     const responseHeaders = new Headers(upstream.headers);
@@ -51,6 +58,9 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     responseHeaders.delete('x-atira-mask');
     if (upstream.ok && process.env.ATIRA_TRUST_PROXY === 'alb-append' && mask !== 'yes' && mask !== 'no') {
       return Response.json({message:'Workspace policy unavailable'},{status:503});
+    }
+    if (!upstream.ok && mask !== 'no' && process.env.ATIRA_TRUST_PROXY === 'alb-append') {
+      return Response.json({message:'Database request rejected'},{status:upstream.status});
     }
     if (mask === 'yes') {
       responseHeaders.delete('location');

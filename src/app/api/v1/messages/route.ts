@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 // ============================================================
 // POST /api/v1/messages — send a WhatsApp message via the public API.
 //
@@ -41,7 +42,7 @@ import {
 } from '@/lib/whatsapp/send-message';
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'messages:send');
 
@@ -144,3 +145,5 @@ export async function POST(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const POST = privateResponse(handlePOST)

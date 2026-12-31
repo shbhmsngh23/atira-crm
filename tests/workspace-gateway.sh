@@ -28,6 +28,9 @@ create function public.policy_write_probe() returns void language sql as $$ sele
 SQL
 sql <supabase/migrations/062_workspace_access.sql
 sql -c "insert into workspace_access(account_id,mask_numbers,allowed,changed_by) select id,true,array['192.0.2.0/24']::cidr[],md5('owner')::uuid from accounts"
+sql <supabase/migrations/063_integration_privacy.sql
+[[ $(sql -c "set role service_role; select integration_mask_numbers(md5('team')::uuid)") == t ]]
+[[ $(sql -c "select has_function_privilege('authenticated','public.integration_mask_numbers(uuid)','execute')") == f ]]
 export PGRST_JWT_SECRET=$(node -p 'require("crypto").randomBytes(32).toString("hex")')
 api=$(docker run --rm -d --pull=never --network "container:$pg" -e PGRST_JWT_SECRET -e PGRST_DB_URI=postgres://postgres@127.0.0.1:5432/postgres -e PGRST_DB_ANON_ROLE=anon -e PGRST_DB_PRE_REQUEST=public.check_workspace_access "${TEST_POSTGREST_IMAGE:-postgrest/postgrest:v16.8}")
 probe(){

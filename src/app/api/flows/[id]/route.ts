@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/backend/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -48,7 +49,7 @@ async function requireOwnership(
   return { ok: true, userId: user.id, supabase }
 }
 
-export async function GET(
+async function handleGET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -87,7 +88,7 @@ interface PutBody {
   }>
 }
 
-export async function PUT(
+async function handlePUT(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -212,3 +213,7 @@ export async function DELETE(
   return NextResponse.json({ ok: true })
 }
 
+
+export const GET = privateResponse(handleGET)
+
+export const PUT = privateResponse(handlePUT)

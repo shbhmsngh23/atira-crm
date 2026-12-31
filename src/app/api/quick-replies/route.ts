@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
@@ -8,7 +9,7 @@ import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 // the automations route: RLS-scoped read via the user client, service-
 // role write after an explicit role check.
 
-export async function GET() {
+async function handleGET() {
   try {
     const { supabase } = await getCurrentAccount()
     // RLS (quick_replies_select) scopes to the caller's account.
@@ -23,7 +24,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   let ctx
   try {
     ctx = await requireRole('agent')
@@ -78,3 +79,7 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ quick_reply: data }, { status: 201 })
 }
+
+export const GET = privateResponse(handleGET)
+
+export const POST = privateResponse(handlePOST)

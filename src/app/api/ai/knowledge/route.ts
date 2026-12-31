@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import {
   getCurrentAccount,
@@ -14,7 +15,7 @@ import { AiError } from '@/lib/ai/types'
  *
  * List the account's knowledge-base documents (any member).
  */
-export async function GET() {
+async function handleGET() {
   try {
     const { supabase, accountId } = await getCurrentAccount()
     const { data, error } = await supabase
@@ -41,7 +42,7 @@ export async function GET() {
  * Create a document, then chunk + (optionally) embed it. If indexing
  * fails the document is still saved so the admin can retry via reindex.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
     const limit = await checkRateLimit(`ai-kb:${userId}`, RATE_LIMITS.adminAction)
@@ -108,3 +109,7 @@ export async function POST(request: Request) {
     return toErrorResponse(err)
   }
 }
+
+export const GET = privateResponse(handleGET)
+
+export const POST = privateResponse(handlePOST)

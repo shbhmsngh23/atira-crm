@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { requireUsableSubscription } from '@/lib/billing/server'
@@ -57,7 +58,7 @@ interface NewRecipient {
   messageParams?: SendTimeParams
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     // Requires the 'agent' role — `canSendMessages` in lib/auth/roles is
     // explicit that running broadcasts is a write operation and that
@@ -236,3 +237,5 @@ export async function POST(request: Request) {
     return toErrorResponse(error)
   }
 }
+
+export const POST = privateResponse(handlePOST)

@@ -110,9 +110,7 @@ export function WorkspaceAccess() {
           Mask contact phone numbers for agents and viewers
         </label>
         <p className="text-muted-foreground text-xs">
-          Shows only the last four digits in standard browser records. Messages,
-          custom fields, server integrations and external API responses are
-          separate.
+          Masks phone fields and likely numbers in messages, notes, alerts and exports for agents and viewers. Also masks contact data in public API responses and outgoing event webhooks. Long numeric references may be hidden. Attachments and previously downloaded files are unchanged.
         </p>
         <label className="block">
           Allowed IP addresses and networks

@@ -1,6 +1,7 @@
 'use client'
 import { AdSources } from "./ad-sources"
-import { useEffect, useState } from 'react'
+import { ServiceReport } from './service-report'
+import { useEffect, useState, useMemo } from 'react'
 import { createClient } from '@/lib/backend/client'
 import { teamReport, reportCsv, type ReportMessage } from '@/lib/dashboard/team-report'
 import { Button } from '@/components/ui/button'
@@ -17,7 +18,10 @@ export function TeamReport() {
   const [routing,setRouting]=useState<ReturnType<typeof handovers>|null>(null)
   const [days, setDays] = useState(7)
   const [run, setRun] = useState(0)
-  const [report, setReport] = useState<ReturnType<typeof teamReport> | null>(null)
+  const [channel,setChannel]=useState('all')
+  const [snapshot,setSnapshot]=useState<{rows:ReportMessage[],people:Map<string,string>,until:number}|null>(null)
+  const filtered=useMemo(()=>snapshot?.rows.filter(row=>channel==='all'||(Array.isArray(row.conversations)?row.conversations[0]:row.conversations)?.channel===channel),[snapshot,channel])
+  const report=useMemo(()=>snapshot&&filtered?teamReport(filtered,snapshot.people):null,[snapshot,filtered])
   const [error, setError] = useState(false)
   const [limited, setLimited] = useState(false)
   useEffect(() => {
@@ -42,7 +46,7 @@ export function TeamReport() {
         if (page.data.length < 500) break
       }
       if (!live) return
-      setReport(teamReport(rows.reverse(), new Map(people.data.map(p => [p.user_id, p.full_name]))))
+      setSnapshot({rows:rows.reverse(),until,people:new Map(people.data.map(p => [p.user_id, p.full_name]))})
       setLimited(rows.length >= limit)
     }
     void load().catch(() => { if (live) setError(true) })
@@ -69,7 +73,7 @@ export function TeamReport() {
     return ()=>{live=false}
   },[days,run])
   const reload = (next: number) => {
-    setRouting(null); setReport(null); setError(false); setLimited(false); setDays(next); setRun(n=>n+1)
+    setRouting(null); setSnapshot(null); setError(false); setLimited(false); setDays(next); setRun(n=>n+1)
   }
   function download() {
     if (!report) return
@@ -83,7 +87,10 @@ export function TeamReport() {
   return <section className="rounded-xl border bg-card p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">Team performance</h2>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Report channel" className="rounded-md border bg-background px-2 py-1.5 text-sm" value={channel} onChange={e=>setChannel(e.target.value)}>
+          <option value="all">All channels</option><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="messenger">Messenger</option>
+        </select>
         <select aria-label="Report period" className="rounded-md border bg-background px-2 py-1.5 text-sm" value={days} onChange={e=>reload(Number(e.target.value))}>
           {[7,30,90].map(n=><option key={n} value={n}>Last {n} days</option>)}
         </select>
@@ -91,7 +98,8 @@ export function TeamReport() {
       </div>
     </div>
     <p className="mt-1 text-xs text-muted-foreground">Response time runs from the first unanswered customer message to the next successful reply in this period. P90 shows how long it took to answer 90% of timed requests. Unanswered requests are excluded. {limited && 'Showing the latest 20,000 messages.'}</p>
-    {routing&&<div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Handover activity">
+    {snapshot && filtered && <ServiceReport rows={filtered} until={snapshot.until} channel={channel}/>}
+    {routing&&channel==='all'&&<div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Handover activity">
       {Object.entries({'Queued for a human':routing.requests,'Picked up from queue':routing.assigned,'Median pickup':routing.medianMinutes===null?'—':routing.medianMinutes+' min','Resolutions':routing.resolutions}).map(([label,value])=><div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value}</p></div>)}
       <p className="col-span-full text-xs text-muted-foreground">Counts transitions in this period. Pickup times include only requests queued and assigned during the period.</p>
     </div>}
@@ -100,6 +108,6 @@ export function TeamReport() {
       <thead><tr className="text-xs text-muted-foreground">{['Operator','Channel','Chats','Replies','Failed','Avg. response','Timed replies','Median','P90','Within 5 min'].map(h=><th className="whitespace-nowrap px-2 py-2 font-medium" key={h}>{h}</th>)}</tr></thead>
       <tbody>{report.map((r,i)=><tr className="border-t" key={i}>{[r.operator,r.channel === 'whatsapp' ? 'WhatsApp' : r.channel === 'instagram' ? 'Instagram' : 'Messenger',r.conversations,r.replies,r.failed,duration(r.averageSeconds),r.timedReplies,duration(r.medianSeconds),duration(r.p90Seconds),r.withinFiveMinutes === null ? '—' : r.withinFiveMinutes + '%'].map((v,n)=><td key={n} className="whitespace-nowrap px-2 py-3">{v}</td>)}</tr>)}</tbody>
     </table></div>}
-    <AdSources days={days} run={run} />
+    {(channel==='all'||channel==='whatsapp')&&<AdSources days={days} run={run} />}
   </section>
 }

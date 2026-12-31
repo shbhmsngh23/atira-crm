@@ -8,7 +8,7 @@ import { __resetRateLimitForTests, RATE_LIMITS } from "@/lib/rate-limit";
 // Mock the service-role client factory — requireApiKey only stashes
 // the returned client in the context; tests never call through it.
 vi.mock("@/lib/flows/admin-client", () => ({
-  supabaseAdmin: () => ({ __isMockAdminClient: true }),
+  supabaseAdmin: () => ({ __isMockAdminClient: true, rpc: async () => ({data:false,error:null}) }),
 }));
 
 // Mock the store so we control which row a hash resolves to.

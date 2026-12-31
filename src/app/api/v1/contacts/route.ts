@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 // ============================================================
 // GET  /api/v1/contacts  — list contacts (scope: contacts:read)
 // POST /api/v1/contacts  — create a contact  (scope: contacts:write)
@@ -32,7 +33,7 @@ function sanitizeSearch(raw: string): string {
   return raw.replace(/[^\p{L}\p{N} +@.\-_]/gu, '').trim();
 }
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'contacts:read');
     const { limit, cursor } = parseListParams(request);
@@ -93,7 +94,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const ctx = await requireApiKey(request, 'contacts:write');
 
@@ -147,3 +148,7 @@ export async function POST(request: Request) {
     return toApiErrorResponse(err);
   }
 }
+
+export const GET = privateResponse(handleGET)
+
+export const POST = privateResponse(handlePOST)

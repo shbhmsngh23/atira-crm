@@ -29,6 +29,7 @@
 
 import type { SupabaseClient } from '@/lib/backend/db-types';
 
+import { integrationMask, observePolicy } from '@/lib/backend/response-privacy';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { findActiveKeyByHash, touchLastUsed } from '@/lib/api-keys/store';
 import { hashApiKey, looksLikeApiKey } from '@/lib/api-keys/keys';
@@ -133,6 +134,7 @@ export async function requireApiKey(
     throw err;
   }
 
+  observePolicy(await integrationMask(supabase,row.account_id) ? 'yes' : 'no');
   touchLastUsed(row.id);
 
   return {

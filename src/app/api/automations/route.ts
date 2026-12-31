@@ -1,3 +1,4 @@
+import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/backend/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -10,7 +11,7 @@ import {
   validateTriggerForActivation,
 } from '@/lib/automations/validate'
 
-export async function GET() {
+async function handleGET() {
   const supabase = await createClient()
   const {
     data: { user },
@@ -25,7 +26,7 @@ export async function GET() {
   return NextResponse.json({ automations: data ?? [] })
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   // Creating an automation is a write — the RLS automations_insert policy
   // requires `agent`, but this route inserts via the service-role client
   // which bypasses RLS, so the role must be enforced here.
@@ -135,3 +136,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ automation }, { status: 201 })
 }
+
+export const GET = privateResponse(handleGET)
+
+export const POST = privateResponse(handlePOST)
