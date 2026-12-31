@@ -1,5 +1,6 @@
 'use client';
 
+import { TeamSchedule } from './team-schedule';
 // ============================================================
 // MembersTab — Settings → Members
 //
@@ -295,6 +296,7 @@ export function MembersTab() {
         }
       />
 
+      <TeamSchedule members={members} />
       {/* Live presence summary across the roster. Updates without a
           full refresh as heartbeats and the local re-derive tick land. */}
       {members.length > 0 &&

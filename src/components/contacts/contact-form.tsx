@@ -167,7 +167,7 @@ export function ContactForm({
           .from('contacts')
           .update({
             name: name.trim() || null,
-            phone: phone.trim(),
+            ...(phoneChanged ? { phone: phone.trim() } : {}),
             email: email.trim() || null,
             company: company.trim() || null,
             updated_at: new Date().toISOString(),
@@ -267,6 +267,7 @@ export function ContactForm({
             </Label>
             <Input
               id="cf-phone"
+              readOnly={Boolean(isEdit && contact?.phone?.startsWith("••••"))}
               value={phone}
               onChange={(e) => {
                 setPhone(e.target.value);

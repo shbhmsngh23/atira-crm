@@ -63,6 +63,8 @@ const flows = [],
     );
     let platformModels = [];
     let selectedAssets;
+    let workspacePolicy={enabled:true,current_ip:'192.0.2.18',allowed:[],mask_numbers:false};
+    db.agent_schedule=[];
     await ctx.route('**/*', async (r) => {
       const req = r.request(),
         url = new URL(req.url()),
@@ -72,6 +74,25 @@ const flows = [],
       const send = (json) => r.fulfill({ json });
       const method = req.method();
       const data = req.postData() ? JSON.parse(req.postData()) : {};
+      if(path==='/api/account/members')return send({members:[{user_id:id,full_name:'Test Owner',role:db.profiles[0].account_role,email:user.email,joined_at:new Date().toISOString()}]});
+      if(path==='/api/account/invitations')return send({invitations:[]});
+      if(path==='/api/db/rpc/read_workspace_access')return send(workspacePolicy);
+      if(path==='/api/db/rpc/save_workspace_access'){
+        assert.equal(data.workspace,account_id);
+        workspacePolicy={...workspacePolicy,mask_numbers:data.mask,allowed:data.networks};
+        return send(null);
+      }
+      if(path==='/api/db/rpc/set_my_availability'){
+        assert.deepEqual(Object.keys(data).sort(),['enabled','workspace']);
+        db.agent_schedule[0].available=data.enabled;
+        return send(null);
+      }
+      if(path==='/api/db/rpc/save_agent_schedule'){
+        assert.equal(data.workspace,account_id);
+        db.agent_schedule=[{account_id,user_id:data.member_id,skills:data.labels,available:data.enabled,
+          zone:data.tz,capacity:data.max_load,weekdays:data.days,starts:data.start_min,ends:data.end_min}];
+        return send(null);
+      }
       if (path==='/api/ai/draft') {
         if(data.language==='Hindi'&&data.text==='Test reply')return send({draft:'जवाब'})
         return send({draft:'Test reply'})
@@ -268,6 +289,50 @@ const flows = [],
         await show();
       }
     };
+    await exercise('member shifts and skill configuration persist',async()=>{
+      await go('/settings?tab=members');
+      await p.getByLabel('Skills, separated by commas').fill('Hindi, sales, Hindi');
+      await p.getByLabel(/Chat limit/).fill('8');
+      await p.getByLabel('Shift start').fill('22:00');
+      await p.getByLabel('Shift end').fill('06:00');
+      await p.getByLabel('Sun',{exact:true}).uncheck();
+      await p.getByLabel(/Available for new chats/).uncheck();
+      await click('Save availability');
+      await p.getByText('Routing settings saved').first().waitFor();
+      await go('/settings?tab=members');
+      assert.equal(await p.getByLabel('Skills, separated by commas').inputValue(),'hindi, sales');
+      assert.equal(db.agent_schedule[0].capacity,8);
+      assert.equal(db.agent_schedule[0].starts,1320);
+      assert.equal(db.agent_schedule[0].ends,360);
+      assert.equal(db.agent_schedule[0].available,false);
+      assert.deepEqual(db.agent_schedule[0].weekdays,[1,2,3,4,5,6]);
+    });
+    await exercise('agent toggles only personal availability',async()=>{
+      db.profiles[0].account_role='agent';
+      try{
+        await go('/settings?tab=members');
+        await p.getByLabel(/Available for new chats/).check();
+        assert.equal(await p.getByLabel('Skills, separated by commas').count(),0);
+        await click('Save availability');
+        await p.getByText('Routing settings saved').first().waitFor();
+        assert.equal(db.agent_schedule[0].available,true);
+        assert.equal(db.agent_schedule[0].capacity,8);
+        await go('/settings?tab=security');
+        await p.getByText(/Password/).first().waitFor();
+        assert.equal(await p.getByLabel(/Mask contact phone/).count(),0);
+      }finally{ db.profiles[0].account_role='owner'; }
+    });
+    await exercise('owner masking and IP policy persist',async()=>{
+      await go('/settings?tab=security');
+      await p.getByLabel(/Mask contact phone/).check();
+      await p.getByLabel(/Allowed IP addresses/).fill('192.0.2.0/24');
+      p.once('dialog',d=>d.accept());
+      await click('Save workspace access');
+      await p.getByText('Workspace access saved').first().waitFor();
+      await go('/settings?tab=security');
+      assert(await p.getByLabel(/Mask contact phone/).isChecked());
+      assert.equal(await p.getByLabel(/Allowed IP addresses/).inputValue(),'192.0.2.0/24');
+    });
     await exercise('WhatsApp ad attribution and export', async () => {
       await go('/dashboard');
       await p.getByText('Click-to-WhatsApp ads', {exact:false}).first().click();

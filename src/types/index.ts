@@ -578,6 +578,7 @@ export interface TagStepConfig {
 
 export interface AssignConversationStepConfig {
   mode: 'specific' | 'round_robin' | 'least_busy';
+  required_skill?: string;
   agent_id?: string;
 }
 

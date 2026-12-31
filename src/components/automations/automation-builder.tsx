@@ -1360,6 +1360,12 @@ function StepEditor({
               <option value="specific">{t("config.modes.specific")}</option>
             </select>
           </FieldBlock>
+          <FieldBlock label="Required skill (optional)">
+            <input className="w-full rounded-md border bg-background px-2 py-1.5 text-sm" maxLength={48}
+              placeholder="e.g. Hindi" value={String(cfg.required_skill ?? "")}
+              onChange={e=>set({ required_skill: e.target.value })}/>
+            <p className="mt-1 text-xs text-muted-foreground">Matches one skill from Team members. If no one qualifies, assignment stays unchanged.</p>
+          </FieldBlock>
           {cfg.mode === "specific" && (
             <FieldBlock label={t("config.agentLabel")}>
               <AgentSelect

@@ -81,6 +81,9 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       }
       break
     case 'assign_conversation':
+      if (c.required_skill != null && (typeof c.required_skill !== 'string' || c.required_skill.length > 48)) {
+        issues.push({path: `${path}.required_skill`, message: 'Skill must be at most 48 characters'})
+      }
       if (c.mode !== 'least_busy' && c.mode !== 'round_robin' && c.mode !== 'specific') {
         issues.push({ path: `${path}.mode`, message: 'choose an assignment mode' })
       } else if (c.mode === 'specific' && !nonEmpty(c.agent_id)) {

@@ -1,3 +1,4 @@
+import { phoneAliases, redactPhones } from "@/lib/backend/workspace-privacy";
 import { NextRequest } from "next/server";
 import type { JWTPayload } from "jose";
 import { authCookieNames, issuePostgrestToken, verifyCognitoAccessToken, verifyCognitoIdToken } from "@/lib/backend/cognito";
@@ -46,6 +47,23 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     responseHeaders.delete("content-encoding");
     responseHeaders.delete("content-length");
     responseHeaders.set("cache-control", "no-store");
+    const mask = responseHeaders.get('x-atira-mask');
+    responseHeaders.delete('x-atira-mask');
+    if (upstream.ok && process.env.ATIRA_TRUST_PROXY === 'alb-append' && mask !== 'yes' && mask !== 'no') {
+      return Response.json({message:'Workspace policy unavailable'},{status:503});
+    }
+    if (mask === 'yes') {
+      responseHeaders.delete('location');
+      responseHeaders.delete('content-location');
+    }
+    if (mask === 'yes' && upstream.body && request.method !== 'HEAD') {
+      const type = responseHeaders.get('content-type') ?? '';
+      if (!type.includes('json')) return Response.json({message:'JSON required'},{status:403});
+      const aliases = phoneAliases(request.nextUrl.searchParams.getAll('select'));
+      const body = await upstream.text();
+      return new Response(body ? JSON.stringify(redactPhones(JSON.parse(body), aliases)) : null,
+        {status:upstream.status, headers:responseHeaders});
+    }
     return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
   } catch (error) {
     console.error("[AWS database proxy]", error);

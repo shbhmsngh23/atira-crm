@@ -74,3 +74,20 @@ Round robin distributes eligible unassigned open or pending conversations among 
 2. Use an isolated workspace to verify the installed app role can see a permitted thread and loses access on reassignment. Test the connected storage and external integrations independently. Enable a test rule only after every worker supports the new strategy.
 3. Run bash tests/routing-race.sh with the local PostgreSQL test image. Run the unit suite, build and Chrome fixtures. Verify a consented test campaign with a controlled account, then reconcile provider receipts and delays before enabling customer sends.
 4. On rollback, keep the database protections and disable campaign processing until the replacement respects suppressions and holds. Disable least-busy rules before moving to a worker that cannot interpret them.
+
+## Shift routing and workspace access • migrations 061–062
+
+**Settings → Members → Availability and shifts** lets owners and admins set one weekly interval per member, a time zone, a maximum open and pending chat count and up to 25 skills. An agent can switch their own availability without modifying the other fields. An overnight shift belongs to its starting day. Matching start and end times mean the entire selected day. This is a scheduling control independent of presence heartbeats. Configure anyone who should not receive automatic assignments, including owners. Without a schedule, an eligible teammate remains available with no cap and no skills.
+
+**Automations → Assign conversation → Required skill** takes one optional label. Matching is exact after trimming and lowercasing. Automation checks shift, capacity, availability and the skill even when a specific agent is requested. With no match, it skips assignment and preserves existing ownership. A shift change alone does not re-run an earlier rule. Manual assignments are separate.
+
+**Settings → Login & security → Workspace access** is owner-only. IP networks cover authenticated PostgREST data requests for the active workspace. These rules do not block loading the public site, Cognito authentication, background tasks, platform service-role operations, external API keys or Meta webhooks. IP changes do not erase previously rendered data. Keep a verified recovery procedure for an owner whose public network changes.
+
+Phone masking redacts structured phone fields and numeric contact labels in standard browser database responses, including nested contacts. It is a display control. It does not redact message text, arbitrary field contents, previous exports, server-side integrations or separate APIs. Use additional access controls before granting untrusted users access to confidential records.
+
+### Rollout and recovery
+
+1. Apply migrations through 060 first. Apply 061 and 062 before deploying the new application. Preserve existing grants and verify the real database roles with tests/routing-race.sh. Both settings are opt-in.
+2. Roll out the application **and** the ECS template changes together. An image-only rollout will not configure the gateway. Keep task ingress restricted to the ALB, client ports off, forwarding in append mode and no proxy in front of the ALB. Otherwise do not enable ATIRA_TRUST_PROXY=alb-append. The final address appended by the ALB is signed into the short-lived database token. Never accept a caller-supplied identity header as an alternative.
+3. Set PGRST_DB_PRE_REQUEST=public.check_workspace_access on PostgREST. Test with bash tests/workspace-gateway.sh using a disposable offline Docker network. Confirm allowed and denied requests against staging, including an owner and agent, before configuring any real allowlist. Test the mask header on GET, POST and PATCH. Do not remove the hook while workspace restrictions are active.
+4. Include the owner's current public IP and a separate trusted recovery network. Use CIDR notation for ranges. Empty lists disable IP filtering. On lockout use an audited operator recovery with the verified workspace ID and owner approval. Restore only that workspace's previously authorized networks. Do not disable the global hook.

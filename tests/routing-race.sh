@@ -136,3 +136,92 @@ done
 for pid in "${pids[@]}"; do wait "$pid"; done
 [[ "$(sql -c 'select count(*) from claims')" == 1 ]]
 echo 'PASS historical opt-out and single claim across six workers'
+sql -c 'alter table account_memberships add unique(user_id,account_id)'
+sql <supabase/migrations/061_team_shifts.sql
+sql <supabase/migrations/061_team_shifts.sql
+sql <<'SQL'
+do $$
+declare
+ w uuid:=md5('workspace')::uuid;
+ p uuid:=md5('person')::uuid;
+ agent uuid:=md5('agent1')::uuid;
+ chat uuid:=md5('skill')::uuid;
+begin
+ if not on_shift('2026-01-05 01:00+00','UTC',array[7],1320,120)
+  or on_shift('2026-01-05 02:00+00','UTC',array[7],1320,120)
+  or not on_shift('2026-01-05 03:30+00','Asia/Kolkata',array[1],540,600)
+  or on_shift('2026-01-05 03:29+00','Asia/Kolkata',array[1],540,600)
+  or not on_shift('2026-01-05 12:00+00','UTC',array[1],0,0)
+  then raise exception 'shift boundary'; end if;
+ insert into conversations(id,account_id,contact_id,status) values(chat,w,p,'open');
+ set local role authenticated;
+ perform set_config('test.uid',md5('admin')::uuid::text,true);
+ perform save_agent_schedule(w,agent,true,array[' Sales ','Hindi'],1,'Asia/Kolkata',array[1,2,3,4,5,6,7],0,0);
+ reset role;
+ if route_qualified_chat(w,p,chat,null,'round_robin','sales') is not null then raise exception 'over capacity'; end if;
+ update agent_schedule set capacity=null;
+ set local role authenticated;
+ perform set_config('test.uid',agent::text,true);
+ perform set_my_availability(w,false);
+ begin
+  perform save_agent_schedule(w,agent,true,array['any'],null,'UTC',array[1],0,0);
+  raise exception 'self skill change';
+ exception when insufficient_privilege then null; end;
+ reset role;
+ if route_team_chat(w,p,chat,agent,'specific') is not null then raise exception 'away'; end if;
+ update agent_schedule set available=true;
+ if route_qualified_chat(w,p,chat,null,'least_busy','billing') is not null then raise exception 'wrong skill'; end if;
+ if route_qualified_chat(w,p,chat,null,'least_busy','SALES') is distinct from agent then raise exception 'skill match'; end if;
+end $$;
+SQL
+echo 'PASS overnight shifts, local time, capacity, role checks, availability and skills'
+sql <<'SQL'
+create table profiles(user_id uuid,account_id uuid);
+insert into profiles select user_id,account_id from account_memberships;
+create or replace function is_account_member(uuid,text) returns boolean language sql security definer stable as $$
+ select exists(select from account_memberships where user_id=auth.uid() and account_id=$1
+ and (role='owner' or ($2='agent' and role='agent'))) $$;
+update account_memberships set role='owner' where role='admin';
+SQL
+sql <supabase/migrations/062_workspace_access.sql
+sql <supabase/migrations/062_workspace_access.sql
+sql <<'SQL'
+set role authenticated;
+do $$
+declare w uuid:=md5('workspace')::uuid;
+begin
+ perform set_config('test.uid',md5('admin')::uuid::text,true);
+ perform set_config('request.jwt.claims','{"atira_ip":"192.0.2.18"}',true);
+ perform check_workspace_access();
+ if read_workspace_access(w)->>'current_ip' is distinct from '192.0.2.18' then raise exception 'address missing'; end if;
+ begin
+  perform save_workspace_access(w,true,array['198.51.100.0/24']::cidr[]);
+  raise exception 'lockout';
+ exception when others then if sqlerrm <> 'Your current IP must be included' then raise; end if; end;
+ perform save_workspace_access(w,true,array['192.0.2.0/24','2001:db8::/32']::cidr[]);
+ perform check_workspace_access();
+ if current_setting('response.headers')::jsonb->0->>'X-Atira-Mask' is distinct from 'no' then raise exception 'owner masked'; end if;
+ perform set_config('test.uid',md5('agent1')::uuid::text,true);
+ perform set_config('request.jwt.claims','{"atira_ip":"2001:db8::42"}',true);
+ perform check_workspace_access();
+ if current_setting('response.headers')::jsonb->0->>'X-Atira-Mask' is distinct from 'yes' then raise exception 'unmasked'; end if;
+ begin
+  perform save_workspace_access(w,false,'{}');
+  raise exception 'agent changed policy';
+ exception when insufficient_privilege then null; end;
+ perform set_config('request.jwt.claims','{"atira_ip":"192.0.3.1"}',true);
+ begin
+  perform check_workspace_access();
+  raise exception 'untrusted IP accepted';
+ exception when insufficient_privilege then null; end;
+ perform set_config('request.jwt.claims','{}',true);
+ begin
+  perform check_workspace_access();
+  raise exception 'missing IP accepted';
+ exception when insufficient_privilege then null; end;
+ reset role;
+ set local role service_role;
+ perform check_workspace_access();
+end $$;
+SQL
+echo 'PASS owner lockout guard, masking policy, IPv4, IPv6, missing IP, service worker exemption'

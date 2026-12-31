@@ -1,7 +1,8 @@
 import "server-only";
 
 import { createRemoteJWKSet, jwtVerify, SignJWT, type JWTPayload } from "jose";
-import { cookies } from "next/headers";
+import { trustedClientIp } from "./workspace-privacy";
+import { cookies, headers } from "next/headers";
 import type { CrmUser } from "./types";
 
 const REGION = process.env.AWS_REGION ?? "ap-south-1";
@@ -64,6 +65,7 @@ export async function issuePostgrestToken(claims: JWTPayload, role = "authentica
   if (typeof claims.sub !== "string") throw new Error("Cognito token has no subject.");
   return new SignJWT({
     role,
+    atira_ip: trustedClientIp((await headers()).get("x-forwarded-for"), process.env.ATIRA_TRUST_PROXY),
     email: claims.email,
     user_metadata: { name: claims.name },
     app_metadata: {},
