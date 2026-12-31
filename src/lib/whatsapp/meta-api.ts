@@ -1300,3 +1300,15 @@ export async function downloadMedia(
   const buffer = Buffer.from(await response.arrayBuffer())
   return { buffer, contentType }
 }
+
+/** Catalog IDs and retailer IDs come exclusively from the saved workspace mapping. */
+export async function sendProductCard(phoneNumberId:string,accessToken:string,to:string,product:{catalog:string;sku:string;name:string}):Promise<MetaSendResult>{
+ const response=await fetch(`${META_API_BASE}/${phoneNumberId}/messages`,{
+ method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+accessToken},
+ body:JSON.stringify({messaging_product:'whatsapp',...recipientFields(to),type:'interactive',interactive:{
+ type:'product',body:{text:product.name},action:{catalog_id:product.catalog,product_retailer_id:product.sku}
+ }})})
+ if(!response.ok)await throwMetaError(response,'Product card rejected')
+ const data=await response.json()
+ return {messageId:data.messages[0].id}
+}

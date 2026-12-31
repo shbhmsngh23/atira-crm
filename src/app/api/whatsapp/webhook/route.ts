@@ -1,3 +1,4 @@
+import {matchOrder,type MetaOrder} from '@/lib/commerce/cart'
 import { parseAppText, type AppEcho } from '@/lib/whatsapp/app-echo'
 import { adSource } from '@/lib/whatsapp/ad-referral'
 import { NextResponse, after } from 'next/server'
@@ -45,6 +46,7 @@ function supabaseAdmin() {
 }
 
 interface WhatsAppMessage {
+  order?: MetaOrder
   id: string
   /**
    * Sender's phone number. **Optional since Meta's username rollout** —
@@ -863,6 +865,20 @@ async function processMessage(
     return
   }
 
+  // Replay-safe even if the previous worker stopped after storing the inbox message.
+  if(message.type==='order'&&message.order){
+    try{
+      const db=supabaseAdmin()
+      const {data:store,error}=await db.from('commerce_stores').select('catalog,shop,products').eq('account_id',accountId).maybeSingle()
+      if(error)throw error
+      const items=store&&matchOrder(message.order,store)
+      if(store&&items){
+        const result=await db.from('commerce_carts').upsert({account_id:accountId,source_message:message.id,conversation_id:conversation.id,items,catalog:store.catalog,shop:store.shop},{onConflict:'account_id,source_message',ignoreDuplicates:true})
+        if(result.error)throw result.error
+      }
+    }catch{console.error('[commerce] Cart capture failed')}
+  }
+
   // Replayed delivery: the message already exists, so acknowledge it as a
   // no-op. Returning here is what keeps a retry from double-bumping unread,
   // re-advancing flows, re-firing automations, re-invoking AI handling, and
@@ -936,7 +952,7 @@ async function processMessage(
   const { data: routing } = await supabaseAdmin().from('conversations')
     .select('assigned_agent_id,ai_autoreply_disabled,status').eq('id', conversation.id)
     .eq('account_id', accountId).maybeSingle()
-  const manual = !routing || routing.assigned_agent_id || routing.ai_autoreply_disabled || routing.status === 'closed'
+  const manual = message.type === 'order' || !routing || routing.assigned_agent_id || routing.ai_autoreply_disabled || routing.status === 'closed'
   const flowResult = manual || !entitlements.flows
     ? { consumed: false }
     : await dispatchInboundToFlows({
@@ -1133,6 +1149,8 @@ async function parseMessageContent(
   }
 
   switch (message.type) {
+    case 'order':
+      return {...empty,contentText:'WhatsApp cart received · Review in Commerce'}
     case 'text':
       return { ...empty, contentText: message.text?.body || null }
 

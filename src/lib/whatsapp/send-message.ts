@@ -22,6 +22,7 @@
 import type { SupabaseClient } from '@/lib/backend/db-types';
 
 import {
+  sendProductCard,
   sendTextMessage,
   sendTemplateMessage,
   sendMediaMessage,
@@ -74,6 +75,7 @@ export class SendMessageError extends Error {
 }
 
 export interface SendMessageParams {
+  productCard?: {catalog:string;sku:string;name:string};
   conversationId: string;
   agentUserId?: string;
   messageType: string;
@@ -342,6 +344,9 @@ export async function sendMessageToConversation(
   }
 
   const attempt = async (phone: string): Promise<string> => {
+    if(params.productCard && messageType==='text') {
+      return (await sendProductCard(config.phone_number_id,accessToken,phone,params.productCard)).messageId
+    }
     if (messageType === 'template') {
       const result = await sendTemplateMessage({
         phoneNumberId: config.phone_number_id,

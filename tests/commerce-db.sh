@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Synthetic database, no network or published ports.
+set -euo pipefail
+pg=$(docker run --pull=never --network none --rm -d --user postgres --entrypoint sh ghcr.io/supabase/postgres:17.6.1.158 -ec '
+  initdb -D /tmp/fixture --auth-local=trust --auth-host=trust >/dev/null
+  exec postgres -D /tmp/fixture -h 127.0.0.1 -k /tmp')
+cleanup() {
+  docker stop -t 1 "$pg" >/dev/null || true
+}
+trap cleanup EXIT
+sql(){ docker exec -i "$pg" psql -h /tmp -U postgres -d postgres -XqAt -v ON_ERROR_STOP=1 "$@"; }
+for i in {1..30}; do if sql -c 'select 1' >/dev/null 2>&1; then break; fi; sleep 1; done
+sql <<'SQL'
+create role authenticated;
+create role anon;
+create role service_role bypassrls;
+create table accounts(id uuid primary key);
+create table conversations(id uuid primary key);
+insert into accounts values(md5('a')::uuid),(md5('b')::uuid);
+insert into conversations values(md5('chat')::uuid);
+SQL
+for i in 1 2; do sql <supabase/migrations/064_commerce.sql; done
+[[ $(sql -c "select has_table_privilege('authenticated','commerce_stores','select') or has_table_privilege('anon','commerce_carts','select')") == f ]]
+sql <<'SQL'
+set role service_role;
+insert into commerce_stores(account_id,catalog,shop,signing_secret,products)
+values(md5('a')::uuid,'123','test.myshopify.com','synthetic','[{}]');
+insert into commerce_carts(account_id,conversation_id,source_message,shop,catalog,items)
+select md5('a')::uuid,md5('chat')::uuid,'mid','test.myshopify.com','123','[{}]' from generate_series(1,2)
+on conflict(account_id,source_message) do nothing;
+SQL
+[[ $(sql -c "select count(*) from commerce_carts") == 1 ]]
+[[ $(sql -c "set role service_role; update commerce_carts set state='sending' where account_id=md5('b')::uuid and state='new' returning id") == '' ]]
+claim(){ sql -c "set role service_role; update commerce_carts set state='reminding' where account_id=md5('a')::uuid and state='waiting' and shopify_order is null returning id"; }
+sql -c "update commerce_carts set state='waiting',checkout_at=now()-interval '2 hours'"
+claims=$(for i in {1..8}; do claim & done; wait)
+[[ $(printf '%s\n' "$claims" | grep -cE '^[0-9a-f-]{36}$') == 1 ]]
+sql -c "update commerce_carts set state='ordered',shopify_order='123' where shopify_order is null"
+[[ $(sql -c "update commerce_carts set state='reminded' where state='reminding' returning id") == '' ]]
+[[ $(sql -c 'select state from commerce_carts') == ordered ]]
+echo 'PASS migration replay, role grants, webhook deduplication, claim and completion guards'

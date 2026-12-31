@@ -64,6 +64,9 @@ const flows = [],
     let platformModels = [];
     let selectedAssets;
     let workspacePolicy={enabled:true,current_ip:'192.0.2.18',allowed:[],mask_numbers:false};
+    let shop=null,cartState='new'
+    const commerceActions=[]
+    const chat=randomUUID()
     db.agent_schedule=[];
     await ctx.route('**/*', async (r) => {
       const req = r.request(),
@@ -74,6 +77,22 @@ const flows = [],
       const send = (json) => r.fulfill({ json });
       const method = req.method();
       const data = req.postData() ? JSON.parse(req.postData()) : {};
+      if(path==='/api/commerce'){
+        if(method==='GET')return send({store:shop,threads:[{id:chat,contact:{name:'Buyer'}}],carts:[{id:'cart',conversation_id:chat,items:[{name:'Cup',quantity:2}],state:cartState,created_at:new Date().toISOString(),checkout_at:new Date(Date.now()-7200000).toISOString()}]})
+        if(data.action==='import'){
+          assert.equal(data.handle,'cup')
+          return send({products:[{name:'Cup',variant:'1234567890',sku:'blue'}]})
+        }
+        commerceActions.push(data.action)
+        if(data.action==='setup'){
+          shop={catalog:data.catalog,shop:data.shop,products:data.products,revision:randomUUID()}
+          return send({saved:true})
+        }
+        assert.equal(data.thread,chat)
+        if(data.action==='checkout')cartState='waiting'
+        if(data.action==='remind'){assert.equal(data.consent,true);cartState='reminded'}
+        return send({sent:true})
+      }
       if(path==='/api/account/members')return send({members:[{user_id:id,full_name:'Test Owner',role:db.profiles[0].account_role,email:user.email,joined_at:new Date().toISOString()}]});
       if(path==='/api/account/invitations')return send({invitations:[]});
       if(path==='/api/db/rpc/read_workspace_access')return send(workspacePolicy);
@@ -486,6 +505,36 @@ const flows = [],
       assert(await p.getByRole('button',{name:/Export CSV/i}).isDisabled())
       db.broadcasts=[]; db.broadcast_recipients=[];
     });
+    await exercise('commerce setup, WhatsApp product, Shopify checkout and recovery review',async()=>{
+      await go('/commerce')
+      await p.getByLabel('Shopify domain').fill('fixture.myshopify.com')
+      await p.getByLabel('Meta catalogue ID').fill('123456')
+      await p.getByLabel('Webhook signing secret').fill('synthetic-test-only')
+      await p.getByLabel('Shopify product handle').fill('cup')
+      await click('Import variants')
+      await p.getByText(/1 new variants/).first().waitFor()
+      assert.equal(await p.getByLabel('Product name').inputValue(),'Cup')
+      assert.equal(await p.getByLabel('Shopify variant ID').inputValue(),'1234567890')
+      await p.getByLabel('Meta retailer ID').fill('cup-blue')
+      await p.getByLabel('Shopify variant ID').fill('1234567890')
+      await click('Save catalogue')
+      await p.getByLabel('WhatsApp conversation').selectOption(chat)
+      p.once('dialog',d=>d.accept())
+      await click('Send product card')
+      await p.getByText('Sent to WhatsApp',{exact:true}).first().waitFor()
+      p.once('dialog',d=>d.accept())
+      await click('Send checkout')
+      await click('Recovery review (1)')
+      p.once('dialog',d=>d.dismiss())
+      await click('Send one reminder')
+      assert.deepEqual(commerceActions,['setup','product','checkout'])
+      p.once('dialog',d=>d.accept())
+      await click('Send one reminder')
+      await p.getByText('No carts due for review.').waitFor()
+      await click('Show all carts')
+      await p.getByText('Reminder sent',{exact:true}).waitFor()
+      assert.deepEqual(commerceActions,['setup','product','checkout','remind'])
+    })
     await exercise('broadcast audience', async () => {
       await go('/broadcasts/new');
       await p.getByText('test_hello', { exact: true }).click();
