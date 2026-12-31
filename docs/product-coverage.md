@@ -168,11 +168,22 @@ Store CONNECTOR_OAUTH_JSON as a **string** in the ECS runtime secret. Its JSON o
 
 | Provider key | Registration and pairing |
 | --- | --- |
-| [HubSpot](https://developers.hubspot.com/docs/api-reference/legacy/authentication/manage-oauth-tokens) | Grant OAuth and read/write on CRM contacts. Pair by numeric record ID. |
-| [Salesforce](https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/intro_understanding_web_server_oauth_flow.htm) | Production login with API, refresh token and PKCE. Pair a 15 or 18 character Contact ID. Only standard My Domain instance URLs are accepted. |
+| [HubSpot](https://developers.hubspot.com/docs/api-reference/legacy/authentication/manage-oauth-tokens) | Deploy the project in `integrations/hubspot` with the HubSpot CLI. The app requests OAuth and read/write on CRM contacts. Check Distribution for the developer policy before testing. Pair by numeric record ID. |
+| [Salesforce](https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/intro_understanding_web_server_oauth_flow.htm) | Production login with API, refresh token and PKCE. Pair a 15 or 18 character Contact ID. OAuth accepts standard My Domain and Developer Edition (`.develop.my.salesforce.com`) instances. Configure the [external client web server flow](https://help.salesforce.com/s/articleView?id=xcloud.configure_web_server_flow_for_external_client_apps.htm&language=en_US&type=5). |
 | [Zoho](https://www.zoho.com/developer/oauth/web-server-apps/get-authorization-code.html) | Enable Contacts READ and UPDATE and offline consent. Select the matching US, India or EU region and enter the numeric contact ID. |
 | [Google Sheets](https://developers.google.com/identity/protocols/oauth2/web-server) | Enable Sheets API and offline consent with the spreadsheets scope. Prefer an account with access only to the intended spreadsheet. Use the Atira tab with unique Atira UUIDs in A, plain names in B and plain emails in C. Avoid sorting or changing rows during sync. |
 
 Link existing records with matching normalized name and email. Each run compares both records with their last shared fingerprint. Resolve conflicts by matching fields manually and pressing Sync now. An import changes only the Atira name and email. An export splits the full name at the last space for CRM providers. Sync never creates or deletes contacts. One contact linked to multiple providers may pass changes between those providers. Confirm authorization before linking.
 
 Each cron invocation considers the oldest 40 due pairs, processing at most four connections and one pair per connection. Rechecks become eligible after 15 minutes. Monitor backlog before expanding beyond small workspaces. Sheets reads the entire A–C range per check. Concurrent provider edits between read and write can still race. Use a sandbox for the first round trip, force refresh, test revocation and verify both accounts after unlinking. Disconnect removes local credentials and mappings. Revoke access in the provider account separately. The Chrome fixture simulates provider responses and does not perform an OAuth grant.
+
+
+### Live connector regression checks
+
+1. Use an owner workspace and a synthetic contact with no customer phone or email. Use a separate contact per provider for independent tests. Exclude test records from campaigns.
+2. In Commerce, select the provider and authorize its dedicated OAuth client. Return to Commerce and reload to confirm the link persists.
+3. Select the matching record and run Link and sync. Confirm Matched. If either side starts with different values, reconcile manually before testing.
+4. Change the name at the provider and press Sync now. Verify Import, then reload Atira Contacts and read the saved name.
+5. Restore the original name in Atira and run Sync now. Verify Export and read the provider record independently. Confirm the phone was unchanged.
+6. For scheduled verification leave both sides untouched, reload Commerce after the next eligible pass and verify Matched with a later timestamp. Record the scheduler and token renewal checks separately from manual sync.
+7. Keep only approved links. Unlink the synthetic pair when retiring the test. Leave credentials and authorization links out of test evidence.
