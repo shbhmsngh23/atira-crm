@@ -58,3 +58,19 @@ The [WATI platform](https://www.wati.io/) and [plan comparison](https://www.wati
 ### Migration 057 and rollback
 
 Round robin distributes eligible unassigned open or pending conversations among owners, admins and agents in a workspace. It does not infer availability. An explicit agent selection can reassign the targeted conversation. Contact-only events with multiple active chats are skipped. The service role alone may execute the new function through the API. If rollout fails, pause affected rules before rolling the app back. Leave the cursor table and function intact pending investigation. The previous engine may assign the first member and update multiple conversations.
+
+## Team inbox and campaign release • migrations 058–060
+
+### Operator guide
+
+- In Automations, choose **Assign conversation → Fewest open and pending chats**. This counts both statuses across all channels, including assigned restricted work, for each owner, admin or agent. Rotation breaks ties. Presence, shifts, capacity and team skills are not part of this count. Existing assignments are preserved unless an explicit agent was requested. All automatic assignment modes skip restricted chats.
+- In the conversation status menu choose **Restrict inbox access**. Admins and the assigned agent can read the thread through authenticated inbox queries. An unassigned restricted chat is admin-only. Admins can restore workspace access. Open tabs check the active conversation again when they become visible and every 15 seconds while visible. The control does not revoke data already downloaded or cover contact records, retained exports, privileged service integrations, AI or external systems. Review those access paths independently.
+- On the broadcast detail page, inspect scheduled retries, uncertain deliveries and opt-outs. An explicit provider throttle can defer a recipient for 2, 8 and 30 minutes. Actual sends wait for the next worker run. Timeouts or ambiguous receipts stay held to avoid duplicate delivery. Check provider history before reconciliation. Never bulk-clear dispatch timestamps. A support operator must verify the outcome of a held send before any database repair.
+- Exact WhatsApp customer text STOP, STOP ALL, STOPALL and UNSUBSCRIBE suppresses future broadcasts for the normalized number in that workspace. This is a negative list, not evidence of consent. An ordinary reply never opts the number back in. The historical import uses the current contact phone. Review changed phone numbers, deleted contacts and any previous opt-in records separately. There is no self-service reactivation flow in this release.
+
+### Deployment checks
+
+1. Pause broadcast starts and scheduled campaign workers, drain in-progress sends and take a database recovery checkpoint. Apply 057 if needed, then 058, 059 and 060 in order. Allow the historical opt-out scan to finish and verify the API schema refresh before restarting any workers. The older sender does not enforce suppression or delivery holds. Never run both versions of the sender concurrently.
+2. Use an isolated workspace to verify the installed app role can see a permitted thread and loses access on reassignment. Test the connected storage and external integrations independently. Enable a test rule only after every worker supports the new strategy.
+3. Run bash tests/routing-race.sh with the local PostgreSQL test image. Run the unit suite, build and Chrome fixtures. Verify a consented test campaign with a controlled account, then reconcile provider receipts and delays before enabling customer sends.
+4. On rollback, keep the database protections and disable campaign processing until the replacement respects suppressions and holds. Disable least-busy rules before moving to a worker that cannot interpret them.

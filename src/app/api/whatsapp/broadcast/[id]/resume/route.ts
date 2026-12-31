@@ -17,6 +17,7 @@
 import { NextResponse } from 'next/server';
 import { after } from 'next/server';
 
+import { requireUsableSubscription } from '@/lib/billing/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import {
   BroadcastError,
@@ -53,6 +54,7 @@ export async function POST(
     // puts real messages on real phones.
     const { supabase, accountId, userId } = await requireRole('agent');
 
+    await requireUsableSubscription({ supabase, accountId });
     const limit = await checkRateLimit(
       `broadcast-resume:${userId}`,
       RATE_LIMITS.broadcast
@@ -60,10 +62,11 @@ export async function POST(
     if (!limit.success) return rateLimitResponse(limit);
 
     const { id } = await params;
-    const body = await request.json().catch(() => ({}));
-    const scope: ResumeScope = RESUME_SCOPES.includes(body?.scope)
-      ? body.scope
-      : 'pending';
+    const body = await request.json().catch(() => null);
+    if (!RESUME_SCOPES.includes(body?.scope)) {
+      return NextResponse.json({error:'Choose a valid resume scope.'},{status:400});
+    }
+    const scope: ResumeScope = body.scope;
 
     // Claim BEFORE planning. Two clicks on Resume, or a click while an
     // earlier pass is still running, would otherwise both build a plan

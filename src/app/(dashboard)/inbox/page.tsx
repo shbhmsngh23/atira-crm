@@ -534,6 +534,41 @@ function InboxPageInner() {
   }, [router]);
 
 
+  // A newly restricted row disappears from the authenticated polling stream.
+  // Recheck the active thread independently to clear stale content on revocation.
+  const visibleThread = activeConversation?.id;
+  useEffect(() => {
+    if (!visibleThread) return;
+    let stopped = false;
+    let checking = false;
+    const check = async () => {
+      if (checking || stopped || document.hidden) return;
+      checking = true;
+      try {
+        const { data, error } = await createClient().from("conversations")
+          .select("id,restricted_chat").eq("id", visibleThread).limit(1);
+        if (stopped || error) return;
+        if (!data?.length) {
+          setConversations(rows => rows.filter(row => row.id !== visibleThread));
+          handleCloseConversation();
+          toast.info("This conversation is no longer available.");
+        } else {
+          const restricted = data[0].restricted_chat;
+          setActiveConversation(row => row?.id === visibleThread && row.restricted_chat !== restricted
+            ? {...row, restricted_chat: restricted} : row);
+        }
+      } finally { checking = false; }
+    };
+    const refresh = () => { void check().catch(() => {}); };
+    const timer = window.setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [visibleThread, handleCloseConversation]);
+
   const handleMessagesLoaded = useCallback((loaded: Message[]) => {
     setMessages(loaded);
   }, []);

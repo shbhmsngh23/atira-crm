@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/backend/client';
+import { readyForDelivery } from '@/lib/whatsapp/broadcast-retry';
 import { Broadcast, BroadcastRecipient, RecipientStatus } from '@/types';
 import { Button } from '@/components/ui/button';
 import {
@@ -128,7 +129,10 @@ const RECIPIENT_STATUSES: readonly RecipientStatus[] = [
  * commas/newlines/quotes round-trip cleanly.
  */
 function toCsv(rows: string[][]): string {
-  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const escape = (raw: string) => {
+    const v = /^\s*[=+@-]/.test(raw) ? "'" + raw : raw;
+    return `"${v.replace(/"/g, '""')}"`;
+  };
   return rows.map((r) => r.map(escape).join(',')).join('\n');
 }
 
@@ -231,7 +235,7 @@ export default function BroadcastDetailPage() {
       t('table.sent'),
       t('table.delivered'),
       t('table.read'),
-      t('table.error'),
+      t('table.error'), 'Retries scheduled', 'Retry eligible (UTC)', 'Dispatch started (UTC)',
     ];
     const rows = recipients.map((r) => [
       r.contact?.name ?? '',
@@ -240,7 +244,9 @@ export default function BroadcastDetailPage() {
       r.sent_at ?? '',
       r.delivered_at ?? '',
       r.read_at ?? '',
-      r.error_message ?? '',
+      r.error_message ?? '', String(r.retry_count ?? 0),
+      r.status === 'pending' && r.retry_count && r.retry_after ? new Date(r.retry_after).toISOString() : '',
+      r.dispatch_started_at ? new Date(r.dispatch_started_at).toISOString() : '',
     ]);
     const csv = toCsv([header, ...rows]);
     const safeName = broadcast.name.replace(/[^a-z0-9-_]+/gi, '-').toLowerCase();
@@ -256,6 +262,7 @@ export default function BroadcastDetailPage() {
    * failed recipients.
    */
   async function handleResume(scope: 'pending' | 'failed') {
+    if (scope === 'failed' && !window.confirm('Retry failed deliveries now? Check the failure reasons and recipient consent first. Previously accepted messages and uncertain deliveries are excluded.')) return;
     setResumingScope(scope);
     try {
       const res = await fetch(`/api/whatsapp/broadcast/${broadcastId}/resume`, {
@@ -337,8 +344,12 @@ export default function BroadcastDetailPage() {
 
   const status = getBroadcastStatus(broadcast.status);
 
-  const pendingCount = recipients.filter((r) => r.status === 'pending').length;
-  const retryableCount = recipients.filter((r) => r.status === 'failed').length;
+  const now = Date.now();
+  const optedOut = recipients.filter(r => r.error_message === 'Broadcast opt-out').length;
+  const held = recipients.filter(r => r.dispatch_started_at && ['pending','failed'].includes(r.status)).length;
+  const scheduledRetries = recipients.filter(r => r.status === 'pending' && r.retry_after && Date.parse(r.retry_after)>now);
+  const pendingCount = recipients.filter((r) => r.status === 'pending' && readyForDelivery(r,now)).length;
+  const retryableCount = recipients.filter((r) => r.status === 'failed' && readyForDelivery(r,now)).length;
   // The server-side worker bumps `updated_at` as it goes. A 'sending'
   // broadcast with recipients still pending and no progress for a while
   // has stopped (e.g. the scheduled worker isn't configured); name that
@@ -461,6 +472,11 @@ export default function BroadcastDetailPage() {
         </div>
       ) : null}
 
+      {optedOut > 0 && <p className="rounded-md border p-3 text-sm">{optedOut} excluded by broadcast opt-out. These recipients cannot be retried.</p>}
+      {held > 0 && <p role="status" className="rounded-md border p-3 text-sm">{held} in progress or awaiting delivery confirmation. Retries are blocked until delivery is verified.</p>}
+      {scheduledRetries.length > 0 && <p role="status" className="rounded-md border p-3 text-sm">
+        {scheduledRetries.length} delayed by Meta. Next eligible retry at {new Date(Math.min(...scheduledRetries.map(r => Date.parse(r.retry_after!)))).toLocaleString()}. Up to three retries.
+      </p>}
       {/* Resume / retry (issue #472). Only rendered when there is
           actually something outstanding. */}
       {(isStalled || canRetryFailed) && (

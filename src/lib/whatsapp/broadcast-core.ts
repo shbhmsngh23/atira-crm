@@ -8,7 +8,7 @@
 //                        `broadcasts` row + `broadcast_recipients`
 //                        rows (status 'pending'), return a plan.
 //   deliverBroadcast() — send each recipient's template via Meta
-//                        (phone-variant retry), stamp each recipient
+//                        (an exact destination), stamp each recipient
 //                        row + the aggregate counts, finalize status.
 //
 // Recipient rows carry `whatsapp_message_id`, so the inbound webhook's
@@ -18,13 +18,12 @@
 
 import type { SupabaseClient } from '@/lib/backend/db-types';
 
+import { nextRetry } from './broadcast-retry';
 import { MetaApiError, sendTemplateMessage } from '@/lib/whatsapp/meta-api';
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import {
   parseInternationalPhone,
-  phoneVariants,
-  isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils';
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body';
 import type { MessageTemplate } from '@/types';
@@ -58,11 +57,14 @@ export interface CreateBroadcastParams {
 
 export interface PlannedRecipient {
   recipientRowId: string;
+  attempts?: number;
+  fromStatus?: 'pending' | 'failed';
   phone: string;
   params: string[];
 }
 
 export interface BroadcastPlan {
+  accountId: string;
   broadcastId: string;
   templateName: string;
   templateLanguage: string;
@@ -237,7 +239,7 @@ export async function createBroadcast(
   );
 
   return {
-    broadcastId,
+    accountId, broadcastId,
     templateName,
     templateLanguage: resolvedTemplate.language,
     phoneNumberId: config.phone_number_id,
@@ -253,7 +255,7 @@ export async function createBroadcast(
  * can't be messaged": throughput (130429), WABA / app rate limits
  * (80007, 4, 613) and the spam rate limit (131048). A recipient that
  * hits one is left `pending` so a later pass sends it, instead of
- * being written off as failed.
+ * being written off as failed. Spam restrictions are excluded from automatic retries.
  */
 const THROTTLE_CODES = new Set([4, 613, 80007, 130429, 131048]);
 
@@ -267,6 +269,7 @@ export function isThrottleError(err: unknown): boolean {
 /** Everything a send needs that is the same for every recipient. */
 export type BroadcastSendContext = Pick<
   BroadcastPlan,
+  | 'accountId'
   | 'phoneNumberId'
   | 'accessToken'
   | 'templateName'
@@ -275,65 +278,96 @@ export type BroadcastSendContext = Pick<
   | 'messageParams'
 >;
 
-export type RecipientOutcome = 'sent' | 'failed' | 'throttled';
+export type RecipientOutcome = 'sent' | 'failed' | 'throttled' | 'skipped';
 
 /**
- * Send one recipient's template (with phone-variant retry) and stamp
- * its row. A throttled send leaves the row untouched (`pending`).
+ * Send one recipient's template (with an exact destination) and stamp
+ * its row. A throttled send is deferred until its persisted retry time.
  */
 export async function sendBroadcastRecipient(
   db: SupabaseClient,
   ctx: BroadcastSendContext,
   recipient: PlannedRecipient
 ): Promise<RecipientOutcome> {
-  const variants = phoneVariants(recipient.phone);
+  // Claim before the external side effect. An ambiguous dispatch stays held
+  // for reconciliation, even after the campaign lock expires.
+  const consent = await db.rpc('broadcast_allowed', { workspace: ctx.accountId, destination: recipient.phone });
+  if (consent.error || typeof consent.data !== 'boolean') throw new Error('Cannot verify broadcast suppression');
+  const started = new Date().toISOString();
+  const { data: claimed, error: claimError } = await db.from('broadcast_recipients')
+    .update({ dispatch_started_at: started })
+    .eq('id', recipient.recipientRowId).eq('status', recipient.fromStatus ?? 'pending')
+    .is('dispatch_started_at', null).is('whatsapp_message_id', null).is('sent_at', null)
+    .lte('retry_after', started).select('id').maybeSingle();
+  if (claimError) throw new Error('Broadcast dispatch claim failed');
+  if (!claimed) return 'skipped';
+  let confirmedRejection = false;
+  if (!consent.data) {
+    const { error } = await db.from('broadcast_recipients')
+      .update({status:'failed',dispatch_started_at:null,error_message:'Broadcast opt-out'})
+      .eq('id',recipient.recipientRowId).eq('dispatch_started_at',started);
+    if (error) throw new Error('Could not record opt-out');
+    return 'failed';
+  }
   let sentMessageId: string | null = null;
   let lastError: string | null = null;
 
-  for (const variant of variants) {
-    try {
-      const result = await sendTemplateMessage({
-        phoneNumberId: ctx.phoneNumberId,
-        accessToken: ctx.accessToken,
-        to: variant,
-        templateName: ctx.templateName,
-        language: ctx.templateLanguage,
-        template: ctx.templateRow ?? undefined,
-        messageParams: ctx.messageParams,
-        params: recipient.params,
-      });
-      sentMessageId = result.messageId;
-      lastError = null;
-      break;
-    } catch (error) {
-      if (isThrottleError(error)) return 'throttled';
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      lastError = message;
-      // Only a "recipient not allowed" error is worth another variant.
-      if (!isRecipientNotAllowedError(message)) break;
+  try {
+    const result = await sendTemplateMessage({
+      phoneNumberId: ctx.phoneNumberId,
+      accessToken: ctx.accessToken,
+      to: recipient.phone,
+      templateName: ctx.templateName,
+      language: ctx.templateLanguage,
+      template: ctx.templateRow ?? undefined,
+      messageParams: ctx.messageParams,
+      params: recipient.params,
+    });
+    sentMessageId = result.messageId;
+    lastError = null;
+  } catch (error) {
+    confirmedRejection = error instanceof MetaApiError && error.httpStatus >= 400 && error.httpStatus < 500;
+    const limited = isThrottleError(error) && error instanceof MetaApiError && error.code !== 131048;
+    if (limited && confirmedRejection) {
+      const retry = nextRetry(recipient.attempts ?? 0);
+      if (retry) {
+        const { error: deferred } = await db.from('broadcast_recipients')
+          .update({ ...retry, status: 'pending', dispatch_started_at: null, error_message: 'Rate limited by Meta' })
+          .eq('id', recipient.recipientRowId).eq('dispatch_started_at', started);
+        if (deferred) throw new Error('Could not persist retry schedule');
+        return 'throttled';
+      }
+      lastError = 'Automatic retry limit reached';
+    } else {
+      lastError = error instanceof MetaApiError && error.code === 131048
+        ? 'Spam restriction' : error instanceof Error ? error.message : 'Unknown error';
     }
   }
 
   if (sentMessageId) {
-    await db
+    const { error: receiptError } = await db
       .from('broadcast_recipients')
       .update({
         status: 'sent',
+        dispatch_started_at: null,
         sent_at: new Date().toISOString(),
         whatsapp_message_id: sentMessageId,
         error_message: null,
       })
-      .eq('id', recipient.recipientRowId);
+      .eq('id', recipient.recipientRowId).eq('dispatch_started_at', started);
+    if (receiptError) throw new Error('Reconcile delivery receipt before resending');
     return 'sent';
   }
 
-  await db
+  const {error: failedWrite} = await db
     .from('broadcast_recipients')
     .update({
       status: 'failed',
-      error_message: lastError || 'Unknown error',
+      dispatch_started_at: confirmedRejection ? null : started,
+      error_message: confirmedRejection ? lastError || 'Provider rejection' : 'Delivery uncertain. Verify in WhatsApp before sending again.',
     })
-    .eq('id', recipient.recipientRowId);
+    .eq('id', recipient.recipientRowId).eq('dispatch_started_at', started);
+  if (failedWrite) throw new Error('Failed to record broadcast outcome');
   return 'failed';
 }
 

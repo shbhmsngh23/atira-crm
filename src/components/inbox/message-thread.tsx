@@ -171,7 +171,8 @@ export function MessageThread({
   const tTimer = useTranslations("Inbox.sessionTimer");
   const tQuote = useTranslations("Inbox.replyQuote");
 
-  const { user, isViewer } = useAuth();
+  const { user, isViewer, canEditSettings } = useAuth();
+  const [savingAccess, setSavingAccess] = useState(false);
   const { getPresence, getRow, now } = usePresence();
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -851,7 +852,10 @@ export function MessageThread({
   const handleAssignChange = useCallback(
     async (agentId: string | null) => {
       if (!conversation) return;
-
+      if (conversation.restricted_chat && !canEditSettings) {
+        toast.error("Only an admin can reassign a restricted chat.");
+        return;
+      }
       const supabase = createClient();
       const { error } = await supabase
         .from("conversations")
@@ -866,7 +870,7 @@ export function MessageThread({
 
       onAssignChange(conversation.id, agentId);
     },
-    [conversation, onAssignChange, t],
+    [conversation, canEditSettings, onAssignChange, t],
   );
 
   // Empty state — same WhatsApp-style doodle background as the active
@@ -893,6 +897,24 @@ export function MessageThread({
   const currentStatus = STATUS_OPTIONS.find(
     (s) => s.value === conversation.status
   );
+  const updateAccess = async () => {
+    if (!conversation || !canEditSettings || savingAccess) return;
+    const restricted = !conversation.restricted_chat;
+    if (!window.confirm(restricted
+      ? "Limit inbox access to admins and the assigned agent? Existing exports, integrations and contact records are unaffected. Automated assignment will skip this chat."
+      : "Allow all workspace members to view this chat again?")) return;
+    setSavingAccess(true);
+    try {
+      const { data, error } = await createClient().from("conversations")
+        .update({ restricted_chat: restricted }).eq("id", conversation.id)
+        .eq("restricted_chat", !restricted).select("id").single();
+      if (error || !data) throw new Error();
+      toast.success(restricted ? "Inbox access restricted" : "Workspace access restored");
+      onRoutingChange(conversation.id, { restricted_chat: restricted });
+    } catch {
+      toast.error("Could not change access. Refresh the conversation and try again.");
+    } finally { setSavingAccess(false); }
+  };
   const assignedAgentId = conversation.assigned_agent_id ?? null;
   const currentAssignee = profiles.find((p) => p.user_id === assignedAgentId);
   const assignLabel = assignedAgentId
@@ -1002,6 +1024,7 @@ export function MessageThread({
             </button>
           )}
 
+          {conversation.restricted_chat && <span className="text-xs font-semibold text-amber-700">Restricted</span>}
           {/* Status dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger className={cn(
@@ -1015,6 +1038,9 @@ export function MessageThread({
               align="end"
               className="border-border bg-popover"
             >
+              {canEditSettings && <DropdownMenuItem disabled={savingAccess} onClick={updateAccess}>
+                {conversation.restricted_chat ? "Restore workspace access" : "Restrict inbox access"}
+              </DropdownMenuItem>}
               {STATUS_OPTIONS.map((opt) => (
                 <DropdownMenuItem
                   key={opt.value}

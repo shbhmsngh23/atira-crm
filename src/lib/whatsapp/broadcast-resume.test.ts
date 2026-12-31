@@ -165,6 +165,7 @@ function planDb(fx: PlanFixture, writes: PlanWrites = {}): SupabaseClient {
 }
 
 const BROADCAST = {
+  status: 'sending',
   id: 'bc-1',
   template_name: 'order_update',
   template_language: 'en_US',
@@ -365,4 +366,22 @@ describe('planBroadcastResume', () => {
     );
     expect(plan.templateRow?.language).toBe('en');
   });
+});
+
+it('excludes accepted, suppressed, held and delayed rows from manual recovery', async () => {
+  const recipients = [
+    {sent_at:'2026-12-01'}, {whatsapp_message_id:'wamid.1'},
+    {dispatch_started_at:'2026-12-01'}, {retry_after:'2999-01-01'},
+    {error_message:'Broadcast opt-out'}, {error_message:'Spam restriction'},
+    {status:'failed',retry_count:1},
+  ].map((extra,i)=>({...recipient('row'+i,'+15551234567'), ...extra}));
+  const {plan}=await planBroadcastResume(planDb({broadcast:BROADCAST,config:CONFIG,recipients}),
+    'acct-1','bc-1','all');
+  expect(plan.planned).toHaveLength(1);
+  expect(plan.planned[0]).toMatchObject({recipientRowId:'row6',attempts:1,fromStatus:'failed'});
+});
+
+it.each(['scheduled','draft','cancelled'])('does not resume a %s broadcast',async status=>{
+  await expect(planBroadcastResume(planDb({broadcast:{...BROADCAST,status}}),
+    'acct-1','bc-1','pending')).rejects.toMatchObject({code:'not_started',status:409});
 });

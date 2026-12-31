@@ -60,6 +60,14 @@ function fakeDb(tables: Record<string, Row[]>): SupabaseClient {
       this.filters.push((r) => vs.includes(r[col]));
       return this;
     }
+    is(col: string, v: null) {
+      this.filters.push(r => (r[col] ?? null) === v);
+      return this;
+    }
+    lte(col: string, v: string) {
+      this.filters.push(r => String(r[col] ?? '1970-01-01') <= v);
+      return this;
+    }
     order() {
       return this;
     }
@@ -74,7 +82,9 @@ function fakeDb(tables: Record<string, Row[]>): SupabaseClient {
       return (tables[this.table] ?? []).filter((r) => this.filters.every((f) => f(r)));
     }
     maybeSingle() {
-      return Promise.resolve({ data: this.rows()[0] ?? null, error: null });
+      const row = this.rows()[0];
+      if (row && this.patch) Object.assign(row, this.patch);
+      return Promise.resolve({ data: row ?? null, error: null });
     }
     then(resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) {
       const rows = this.rows();
@@ -90,7 +100,7 @@ function fakeDb(tables: Record<string, Row[]>): SupabaseClient {
       return Promise.resolve(out).then(resolve, reject);
     }
   }
-  return { from: (table: string) => new Query(table) } as unknown as SupabaseClient;
+  return { rpc: vi.fn(async () => ({data:true,error:null})), from: (table: string) => new Query(table) } as unknown as SupabaseClient;
 }
 
 function setup(opts: { status?: string; phones?: string[]; headerMediaUrl?: string | null } = {}) {
@@ -256,4 +266,62 @@ describe('runPool', () => {
     expect(done.length).toBeGreaterThanOrEqual(10);
     expect(done.length).toBeLessThan(20);
   });
+});
+
+describe('durable delivery safety', () => {
+  it('defers throttled sends across worker runs and stops after three retries', async () => {
+    const {db,tables}=setup({phones:['+919800000001']});
+    sendTemplateMessage.mockRejectedValue(new MetaApiError('limited',{httpStatus:429}));
+    const row=tables.broadcast_recipients[0];
+    for (const [index,minutes] of [2,8,30].entries()) {
+      const start=Date.now();
+      await runBroadcastDelivery(db,'b1',FAR());
+      expect(row.retry_count).toBe(index+1);
+      expect(Date.parse(String(row.retry_after))).toBeGreaterThanOrEqual(start+minutes*60000);
+      await runBroadcastDelivery(db,'b1',FAR());
+      expect(sendTemplateMessage).toHaveBeenCalledTimes(index+1);
+      row.retry_after='1970-01-01';
+    }
+    await runBroadcastDelivery(db,'b1',FAR());
+    expect(row).toMatchObject({status:'failed',retry_count:3});
+    expect(sendTemplateMessage).toHaveBeenCalledTimes(4);
+  });
+  it('holds ambiguous failures and never repeats accepted or unfinished sends',async()=>{
+    const {db,tables}=setup();
+    tables.broadcast_recipients[0].whatsapp_message_id='received';
+    tables.broadcast_recipients[1].dispatch_started_at=new Date().toISOString();
+    sendTemplateMessage.mockRejectedValue(new Error('response lost'));
+    await runBroadcastDelivery(db,'b1',FAR());
+    await runBroadcastDelivery(db,'b1',FAR());
+    expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
+    expect(tables.broadcast_recipients[2].dispatch_started_at).toBeTruthy();
+  });
+  it('does not auto-retry spam restrictions',async()=>{
+    const {db,tables}=setup({phones:['+919800000001']});
+    sendTemplateMessage.mockRejectedValue(new MetaApiError('restricted',{code:131048,httpStatus:400}));
+    await runBroadcastDelivery(db,'b1',FAR());
+    expect(tables.broadcast_recipients[0].status).toBe('failed');
+  });
+  it('pauses when billing verification is unavailable',async()=>{
+    const {db}=setup();
+    const billing=await import('@/lib/billing/server');
+    vi.mocked(billing.loadBillingState).mockRejectedValueOnce(new Error('unavailable'));
+    expect((await runBroadcastDelivery(db,'b1',FAR())).status).toBe('plan_inactive');
+    expect(sendTemplateMessage).not.toHaveBeenCalled();
+  });
+});
+
+it('checks the exact destination before sending and skips opted-out recipients',async()=>{
+  const {db,tables}=setup({phones:['+919800000001']});
+  Object.assign(db,{rpc:vi.fn(async()=>({data:false,error:null}))});
+  await runBroadcastDelivery(db,'b1',FAR());
+  expect(db.rpc).toHaveBeenCalledWith('broadcast_allowed',{workspace:'acc',destination:'919800000001'});
+  expect(sendTemplateMessage).not.toHaveBeenCalled();
+  expect(tables.broadcast_recipients[0].error_message).toBe('Broadcast opt-out');
+});
+it('never guesses other phone numbers on a recipient rejection',async()=>{
+  const {db}=setup({phones:['+919800000001']});
+  sendTemplateMessage.mockRejectedValue(new MetaApiError('Recipient phone number not in allowed list',{code:131030,httpStatus:400}));
+  await runBroadcastDelivery(db,'b1',FAR());
+  expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
 });

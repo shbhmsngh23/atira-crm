@@ -68,6 +68,7 @@ export interface RunResult {
 }
 
 interface PendingRow {
+  retry_count?: number;
   id: string;
   template_params: unknown;
   contact: { phone?: string | null } | { phone?: string | null }[] | null;
@@ -109,14 +110,14 @@ async function failAllPending(db: SupabaseClient, broadcastId: string, message: 
     .eq('status', 'pending');
 }
 
-/** Whether the workspace's plan allows sending. Fails open on errors. */
+/** Whether the workspace's plan allows sending. Defer delivery if billing cannot be verified. */
 async function planAllowsSending(db: SupabaseClient, accountId: string): Promise<boolean> {
   try {
     return (await loadBillingState(db, accountId)).usable;
   } catch (err) {
     if (err instanceof PaymentRequiredError) return false;
-    console.error('[broadcast-queue] billing lookup failed, not gating:', err);
-    return true;
+    console.error('[broadcast-queue] billing lookup failed, deferring:', err);
+    return false;
   }
 }
 
@@ -177,6 +178,7 @@ export async function runBroadcastDelivery(
 
     const headerMediaUrl = (broadcast.header_media_url as string | null)?.trim();
     const ctx: BroadcastSendContext = {
+      accountId,
       phoneNumberId: config.phone_number_id as string,
       accessToken: decrypt(config.access_token as string),
       templateName: broadcast.template_name as string,
@@ -194,9 +196,11 @@ export async function runBroadcastDelivery(
     while (!stop()) {
       const { data: rows, error } = await db
         .from('broadcast_recipients')
-        .select('id, template_params, contact:contacts(phone)')
+        .select('id, retry_count, template_params, contact:contacts(phone)')
         .eq('broadcast_id', broadcastId)
         .eq('status', 'pending')
+        .is('dispatch_started_at', null).is('whatsapp_message_id', null).is('sent_at', null)
+        .lte('retry_after', new Date().toISOString())
         .order('created_at', { ascending: true })
         .limit(FETCH_SIZE + handled.size)
         .returns<PendingRow[]>();
@@ -219,7 +223,7 @@ export async function runBroadcastDelivery(
         handled.add(row.id);
         const phone = rowPhone(row);
         if (isValidE164(phone)) {
-          sendable.push({ recipientRowId: row.id, phone, params: rowParams(row) });
+          sendable.push({ recipientRowId: row.id, attempts: row.retry_count, phone, params: rowParams(row) });
         } else {
           unsendable.push(row.id);
         }
@@ -240,7 +244,7 @@ export async function runBroadcastDelivery(
             const outcome = await sendBroadcastRecipient(db, ctx, recipient);
             if (outcome === 'sent') result.sent += 1;
             else if (outcome === 'failed') result.failed += 1;
-            else {
+            else if (outcome === 'throttled') {
               throttled = true;
               // Not sent: let a later run pick it up.
               handled.delete(recipient.recipientRowId);

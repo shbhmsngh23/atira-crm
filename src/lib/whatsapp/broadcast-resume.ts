@@ -9,13 +9,14 @@
 // "reprocess pending" and "reprocess failed".
 //
 // It deliberately reuses `deliverBroadcast` rather than growing a
-// second fan-out loop: same phone-variant retry, same per-recipient
+// second fan-out loop: same exact destination, same per-recipient
 // stamping, same trigger-owned counts.
 //
 // What it does NOT do is move the *initial* send server-side. The
 // wizard still owns that; this makes an abandoned one recoverable.
 // ============================================================
 
+import { readyForDelivery, type DeliveryState } from './broadcast-retry';
 import type { SupabaseClient } from '@/lib/backend/db-types';
 
 import { BroadcastError, type BroadcastPlan } from '@/lib/whatsapp/broadcast-core';
@@ -115,7 +116,9 @@ export interface ResumePlan {
   unsendable: number;
 }
 
-interface RecipientRow {
+interface RecipientRow extends DeliveryState {
+  retry_count?: number;
+  status?: 'failed' | 'pending';
   id: string;
   template_params: unknown;
   contact: { phone?: string | null } | { phone?: string | null }[] | null;
@@ -146,7 +149,7 @@ export async function planBroadcastResume(
 ): Promise<ResumePlan> {
   const { data: broadcast, error: bcError } = await db
     .from('broadcasts')
-    .select('id, template_name, template_language, header_media_url')
+    .select('id, status, template_name, template_language, header_media_url')
     .eq('id', broadcastId)
     .eq('account_id', accountId)
     .maybeSingle();
@@ -155,10 +158,13 @@ export async function planBroadcastResume(
     throw new BroadcastError('not_found', 'Broadcast not found', 404);
   }
 
+  if (!['sending','sent','failed'].includes(broadcast.status)) {
+    throw new BroadcastError('not_started','Only a previously started broadcast can be resumed',409);
+  }
   const statuses = scopeStatuses(scope);
   const { data: rawRows, error: recError } = await db
     .from('broadcast_recipients')
-    .select('id, template_params, contact:contacts(phone)')
+    .select('id, status, error_message, retry_count, retry_after, sent_at, whatsapp_message_id, dispatch_started_at, template_params, contact:contacts(phone)')
     .eq('broadcast_id', broadcastId)
     .in('status', statuses)
     // Oldest first, so repeated capped passes chew through the backlog
@@ -178,6 +184,7 @@ export async function planBroadcastResume(
   const sendable: RecipientRow[] = [];
   const unsendable: string[] = [];
   for (const row of rows) {
+    if (!readyForDelivery(row)) continue;
     const sanitized = sanitizePhoneForMeta(contactPhone(row) ?? '');
     if (isValidE164(sanitized)) sendable.push(row);
     else unsendable.push(row.id);
@@ -233,6 +240,7 @@ export async function planBroadcastResume(
   }
 
   const plan: BroadcastPlan = {
+    accountId,
     broadcastId,
     templateName: broadcast.template_name,
     templateLanguage: resolvedTemplate.language,
@@ -244,6 +252,7 @@ export async function planBroadcastResume(
       : undefined,
     planned: slice.map((row) => ({
       recipientRowId: row.id,
+      ...(row.status ? { fromStatus: row.status, attempts: row.retry_count ?? 0 } : {}),
       phone: sanitizePhoneForMeta(contactPhone(row) ?? ''),
       params: Array.isArray(row.template_params)
         ? row.template_params.filter((p): p is string => typeof p === 'string')

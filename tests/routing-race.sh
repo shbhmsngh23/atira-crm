@@ -33,3 +33,106 @@ for pid in "${pids[@]}"; do wait "$pid"; done
 result=$(sql -c "select count(*) from conversations where assigned_agent_id is not null group by assigned_agent_id order by 1")
 [[ "$result" == $'4\n4\n4' ]] || { echo "Unexpected distribution $result"; exit 1; }
 echo 'PASS 16 concurrent requests, 12 chats, 4 assignments per agent'
+sql <<'SQL'
+create schema auth;
+grant usage on schema auth to authenticated;
+create function auth.uid() returns uuid language sql stable as $$select current_setting('test.uid',true)::uuid$$;
+create function is_account_member(uuid,text) returns boolean language sql security definer stable as $$
+ select exists (select from account_memberships m where m.account_id=$1 and m.user_id=auth.uid()
+ and (m.role='admin' or ($2='agent' and m.role='agent'))) $$;
+create table notifications(conversation_id uuid);
+create table reply_history(conversation_id uuid);
+create table messages(conversation_id uuid);
+create table broadcast_recipients(broadcast_id uuid,created_at timestamptz,status text);
+alter table conversations enable row level security;
+create policy members on conversations for all to authenticated using(is_account_member(account_id,'agent'));
+alter table messages enable row level security;
+create policy messages_visible on messages for select to authenticated using(exists(select from conversations c where c.id=messages.conversation_id));
+grant select,update on conversations to authenticated;
+grant select on messages to authenticated;
+insert into account_memberships values(md5('workspace')::uuid,md5('admin')::uuid,'admin');
+insert into messages values(md5('chat1')::uuid);
+SQL
+for pass in 1 2; do
+  sql <supabase/migrations/058_team_routing_privacy.sql
+  sql <supabase/migrations/059_broadcast_retry.sql
+done
+sql <<'SQL'
+do $$
+declare
+  admin_id uuid := md5('admin')::uuid;
+  w uuid := md5('workspace')::uuid;
+  p uuid := md5('person')::uuid;
+  chat uuid := md5('chat1')::uuid;
+  assignee uuid;
+  peer uuid;
+begin
+  if route_team_chat(w,p,chat,null,'least_busy') is not null then raise exception 'stole owned chat'; end if;
+  insert into conversations(id,account_id,contact_id,status) values(md5('new')::uuid,w,p,'pending');
+  if route_team_chat(w,p,md5('new')::uuid,null,'least_busy') is distinct from admin_id then raise exception 'workload ignored'; end if;
+  select assigned_agent_id into assignee from conversations where id=chat;
+  select user_id into peer from account_memberships where role='agent' and user_id<>assignee limit 1;
+  set local role authenticated;
+  perform set_config('test.uid',admin_id::text,true);
+  update conversations set restricted_chat=true where id=chat;
+  if not found then raise exception 'admin denied'; end if;
+  perform set_config('test.uid',peer::text,true);
+  if exists(select from conversations where id=chat) or exists(select from messages) then raise exception 'peer leak'; end if;
+  update conversations set assigned_agent_id=peer where id=chat;
+  if found then raise exception 'peer claimed private chat'; end if;
+  perform set_config('test.uid',assignee::text,true);
+  if not exists(select from messages) then raise exception 'agent denied'; end if;
+  begin
+    update conversations set restricted_chat=false where id=chat;
+    raise exception 'agent removed restriction';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  if route_automation_chat(w,p,chat,peer) is not null then raise exception 'automation changed private chat'; end if;
+end $$;
+SQL
+echo 'PASS workload routing, privacy, legacy worker protection and repeat migrations'
+sql <<'SQL'
+alter role service_role bypassrls;
+alter table messages add column sender_type text, add column content_type text, add column content_text text;
+alter table conversations add column channel text default 'whatsapp';
+create table contacts(id uuid,account_id uuid,phone text);
+insert into contacts values(md5('person')::uuid,md5('workspace')::uuid,'+1 555-123-4567');
+grant insert on messages to service_role;
+grant select on contacts, conversations to service_role;
+SQL
+sql <supabase/migrations/060_broadcast_suppression.sql
+sql <supabase/migrations/060_broadcast_suppression.sql
+sql <<'SQL'
+set role service_role;
+do $$
+declare
+ w uuid:=md5('workspace')::uuid;
+ chat uuid:=md5('chat2')::uuid;
+begin
+ insert into messages values(chat,'customer','text','stop by tomorrow');
+ if broadcast_allowed(w,'15551234567') is not true then raise exception 'false positive'; end if;
+ insert into messages values(chat,'customer','text',' stop '),(chat,'customer','text','STOP');
+ if broadcast_allowed(w,'15551234567') is not false then raise exception 'opt-out failed'; end if;
+ if broadcast_allowed(md5('different')::uuid,'15551234567') is not true then raise exception 'cross tenant'; end if;
+end $$;
+SQL
+echo 'PASS exact WhatsApp opt-out and workspace isolation'
+sql <<'SQL'
+insert into contacts values(md5('historical')::uuid,md5('workspace')::uuid,'+1 555-222-3333');
+insert into conversations(id,account_id,contact_id,status) values(md5('old')::uuid,md5('workspace')::uuid,md5('historical')::uuid,'closed');
+alter table messages disable trigger broadcast_stop;
+insert into messages values(md5('old')::uuid,'customer','text','Unsubscribe');
+alter table messages enable trigger broadcast_stop;
+insert into broadcast_recipients(broadcast_id,created_at,status) values(md5('send')::uuid,now(),'pending');
+create table claims(id int);
+SQL
+sql <supabase/migrations/060_broadcast_suppression.sql
+[[ "$(sql -c "select count(*) from broadcast_suppressions where phone='15552223333'")" == 1 ]]
+pids=()
+for i in {1..6}; do
+  sql -c "with claimed as (update broadcast_recipients set dispatch_started_at=now() where dispatch_started_at is null and retry_after<=now() and status='pending' returning 1) insert into claims select $i from claimed" &
+  pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+[[ "$(sql -c 'select count(*) from claims')" == 1 ]]
+echo 'PASS historical opt-out and single claim across six workers'

@@ -372,6 +372,20 @@ const flows = [],
       assert.equal(await key.inputValue(), '');
       assert.equal(await p.getByRole('switch').first().getAttribute('aria-checked'), 'true');
     });
+    await exercise('broadcast delivery holds, opt-outs and retry schedule',async()=>{
+      const campaign=randomUUID(), now=new Date().toISOString();
+      db.broadcasts=[{id:campaign,account_id,name:'Test delivery',template_name:'test',status:'sending',created_at:now,updated_at:now,total_recipients:3,failed_count:2,sent_count:0,read_count:0,replied_count:0,delivered_count:0}];
+      db.broadcast_recipients=[
+        {status:'failed',error_message:'Broadcast opt-out'},
+        {status:'failed',dispatch_started_at:now},
+        {status:'pending',retry_after:new Date(Date.now()+600000).toISOString(),retry_count:1}
+      ].map(r=>({...r,id:randomUUID(),broadcast_id:campaign,contact:db.contacts[0],created_at:now}));
+      await go('/broadcasts/'+campaign);
+      await p.getByText(/1 delayed by Meta/).waitFor();
+      await p.getByText(/1 in progress or awaiting/).waitFor();
+      await p.getByText(/1 excluded by broadcast opt-out/).waitFor();
+      db.broadcasts=[]; db.broadcast_recipients=[];
+    });
     await exercise('broadcast audience', async () => {
       await go('/broadcasts/new');
       await p.getByText('test_hello', { exact: true }).click();
@@ -488,9 +502,18 @@ const flows = [],
       db.whatsapp_config=[{account_id,status:'connected'}]
       const contact={...db.contacts[0],name:'Mira'}
       const conversation_id=randomUUID(),at=new Date().toISOString()
-      db.conversations=[{id:conversation_id,account_id,contact_id:contact.id,contact,channel,user_id:id,unread_count:0,status:'open',last_message_text:'Support test',created_at:at,updated_at:at,last_message_at:at,ai_revision:0,ai_autoreply_disabled:false}]
+      db.conversations=[{id:conversation_id,account_id,contact_id:contact.id,contact,channel,user_id:id,unread_count:0,restricted_chat:false,status:'open',last_message_text:'Support test',created_at:at,updated_at:at,last_message_at:at,ai_revision:0,ai_autoreply_disabled:false}]
       db.messages=[{id:randomUUID(),conversation_id,content_type:'text',content_text:'Support test',sender_type:'customer',created_at:at,status:'delivered'}]
       await go('/inbox?c='+conversation_id)
+      if (channel==='whatsapp') {
+        for (const restricted of [true,false]) {
+          await p.getByRole('button',{name:'Open', exact:true}).last().click();
+          p.once('dialog', dialog=>dialog.accept());
+          await p.getByText(restricted?'Restrict inbox access':'Restore workspace access',{exact:true}).click();
+          await p.getByText('Restricted',{exact:true}).waitFor({state:restricted?'visible':'hidden'});
+          assert.equal(db.conversations[0].restricted_chat,restricted);
+        }
+      }
       const region=p.getByRole('region',{name:'Reply mode'})
       const action=name=>region.getByRole('button',{name,exact:true}).click()
       await region.getByText('AI agent · Ava').waitFor()

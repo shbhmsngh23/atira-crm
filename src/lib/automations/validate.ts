@@ -81,7 +81,7 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       }
       break
     case 'assign_conversation':
-      if (c.mode !== 'round_robin' && c.mode !== 'specific') {
+      if (c.mode !== 'least_busy' && c.mode !== 'round_robin' && c.mode !== 'specific') {
         issues.push({ path: `${path}.mode`, message: 'choose an assignment mode' })
       } else if (c.mode === 'specific' && !nonEmpty(c.agent_id)) {
         issues.push({

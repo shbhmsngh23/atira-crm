@@ -509,10 +509,11 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
     case 'assign_conversation': {
       const cfg = step.step_config as AssignConversationStepConfig
       if (!args.contactId) throw new Error('assign_conversation needs a contact')
-      if (cfg.mode !== 'round_robin' && (cfg.mode !== 'specific' || !cfg.agent_id)) {
+      if (cfg.mode !== 'least_busy' && cfg.mode !== 'round_robin' && (cfg.mode !== 'specific' || !cfg.agent_id)) {
         throw new Error('Invalid agent assignment')
       }
-      const { data: agentId, error } = await db.rpc('route_automation_chat', {
+      const { data: agentId, error } = await db.rpc('route_team_chat', {
+        strategy: cfg.mode,
         workspace: args.automation.account_id,
         person: args.contactId,
         thread: args.context.conversation_id ?? null,
