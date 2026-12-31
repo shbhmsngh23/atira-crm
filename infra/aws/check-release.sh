@@ -23,6 +23,8 @@ check_equal "$(stack_query StackStatus)" UPDATE_COMPLETE 'CloudFormation update'
 image="426714791426.dkr.ecr.ap-south-1.amazonaws.com/atira-crm:$expected_tag"
 check_equal "$(stack_query 'Parameters[?ParameterKey==`AppImage`].ParameterValue | [0]')" "$image" 'Stack image'
 check_equal "$(stack_query 'Parameters[?ParameterKey==`CronScheduleState`].ParameterValue | [0]')" ENABLED 'Scheduler configuration'
+# CloudFormation can complete while ECS still drains the previous deployment.
+aws ecs wait services-stable --cluster "$stack-cluster" --services "$stack-service"
 service=$(aws ecs describe-services --cluster "$stack-cluster" --services "$stack-service" --query 'services[0].[taskDefinition,runningCount,desiredCount,pendingCount,length(deployments),deployments[0].rolloutState]' --output text)
 read -r task running desired pending deployments state <<< "$service"
 [[ "$desired" =~ ^[1-9][0-9]*$ ]] || { echo 'No desired tasks' >&2; exit 1; }
@@ -41,3 +43,10 @@ http_status() {
 check_equal "$(http_status /login)" 200 'Public login page'
 check_equal "$(http_status /api/billing)" 401 'Billing requires authentication'
 check_equal "$(http_status /api/meta/human-agent)" 401 'Human Agent requires authentication'
+check_equal "$(http_status /api/commerce/connections)" 401 'Contact connections require authentication'
+if [[ "$(stack_query 'Parameters[?ParameterKey==`EnableConnectorOAuth`].ParameterValue | [0]')" == true ]]; then
+  binding=$(aws ecs describe-task-definition --task-definition "$task" --query "length(taskDefinition.containerDefinitions[].secrets[] | [?name=='CONNECTOR_OAUTH_JSON'])" --output text)
+  check_equal "$binding" 1 'OAuth secret bound to one container'
+  redirect=$(curl --silent --show-error --connect-timeout 5 --max-time 15 --output /dev/null --write-out '%{http_code} %{redirect_url}' 'https://chat.atiralabs.com/api/commerce/connections/callback')
+  check_equal "$redirect" '307 https://chat.atiralabs.com/commerce?connector=failed' 'Unsigned OAuth callback rejected'
+fi
