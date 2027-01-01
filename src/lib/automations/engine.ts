@@ -1,3 +1,5 @@
+import {scheduleProblem,scheduleSteps} from './schedule'
+import {isDeepStrictEqual} from 'node:util'
 import { evaluateFilters, type Sample } from './filters'
 import type {
   Automation,
@@ -66,6 +68,7 @@ export interface DispatchInput {
  * recorded into automation_logs with status='failed'.
  */
 export async function runAutomationsForTrigger(input: DispatchInput): Promise<void> {
+  if (input.triggerType === 'time_based') return
   try {
     const db = supabaseAdmin()
 
@@ -205,6 +208,19 @@ export async function resumePendingExecution(pending: {
 // Internal execution
 // ------------------------------------------------------------
 
+export async function runScheduledContact(job:{rule_id:string;tenant:string;person:string;settings:Record<string,unknown>}) {
+  if(scheduleProblem(job.settings))return
+  const db=supabaseAdmin()
+  const {data:rule,error}=await db.from('automations').select('*').eq('id',job.rule_id)
+    .eq('account_id',job.tenant).eq('trigger_type','time_based').eq('is_active',true).maybeSingle()
+  if(error||!rule||!isDeepStrictEqual(rule.trigger_config,job.settings))return
+  const {data:contact}=await db.from('contacts').select('company,email').eq('account_id',job.tenant).eq('id',job.person).maybeSingle()
+  if(!contact||!evaluateFilters(job.settings.filters,contact).pass)return
+  const {data:chat}=await db.from('conversations').select('id').eq('account_id',job.tenant)
+    .eq('contact_id',job.person).eq('channel','whatsapp').limit(1).maybeSingle()
+  await executeAutomation(rule,{triggerType:'time_based',accountId:job.tenant,contactId:job.person,context:{conversation_id:chat?.id}})
+}
+
 async function executeAutomation(automation: Automation, input: DispatchInput) {
   const db = supabaseAdmin()
 
@@ -301,6 +317,10 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<void> {
     return
   }
 
+  if (args.automation.trigger_type==='time_based' && scheduleSteps('time_based',steps).length) {
+    await finalizeLog(args.logId,'failed','Unsupported scheduled step')
+    return
+  }
   const results: AutomationLogStepResult[] = []
   let status: 'success' | 'partial' | 'failed' = 'success'
   let errorMessage: string | null = null
@@ -431,6 +451,8 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       const cfg = step.step_config as SendTemplateStepConfig
       if (!args.contactId) throw new Error('send_template needs a contact')
       if (!cfg.template_name) throw new Error('send_template needs template_name')
+      const scheduled = args.automation.trigger_type === 'time_based'
+      if (scheduled && !args.context.conversation_id) throw new Error('Scheduled template requires an existing WhatsApp conversation')
       const conversationId = await resolveConversationId(args)
       // Meta templates use positional {{1}}, {{2}}, … placeholders, so
       // we MUST emit params in strict numeric order. Lexicographic sort
@@ -455,6 +477,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         userId: args.automation.user_id,
         conversationId,
         contactId: args.contactId,
+        scheduled,
         templateName: cfg.template_name,
         language: cfg.language,
         params,

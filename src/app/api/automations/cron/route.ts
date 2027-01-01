@@ -1,3 +1,4 @@
+import { scheduledJobs } from '@/lib/automations/scheduler'
 import { commerceJobs } from '@/lib/commerce/jobs'
 import { syncDue } from '@/lib/commerce/sync'
 import { after } from 'next/server'
@@ -36,6 +37,7 @@ export async function GET(request: Request) {
   }
 
   const admin = supabaseAdmin()
+  after(async()=>{try{await scheduledJobs(admin)}catch{console.error("[schedules] scheduler unavailable")}})
   after(async()=>{try{await commerceJobs(admin)}catch{console.error('[commerce] scheduler unavailable')}})
   after(async()=>{try{await syncDue(admin)}catch{console.error('[contacts] scheduler unavailable')}})
   // Release only explicitly timed takeovers. No message is sent on expiry.

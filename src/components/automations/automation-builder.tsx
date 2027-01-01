@@ -1,5 +1,6 @@
 "use client"
 
+import { ScheduleFields } from "./schedule-fields"
 import { FilterCard } from "./filter-card"
 import {
   createContext,
@@ -842,7 +843,7 @@ function TriggerCard({
                 {t("triggerType")}
               </label>
               <select
-                value={type}
+                aria-label="Trigger type" value={type}
                 onChange={(e) => onTypeChange(e.target.value as AutomationTriggerType)}
                 className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none"
               >
@@ -879,22 +880,9 @@ function TriggerCard({
               </div>
             )}
             {type === "time_based" && (
-              <div>
-                <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                  {t("schedule")}
-                </label>
-                <Input
-                  placeholder={t("schedulePlaceholder")}
-                  value={(config.schedule as string) ?? ""}
-                  onChange={(e) =>
-                    onConfigChange({ ...config, schedule: e.target.value })
-                  }
-                  className="bg-muted text-foreground"
-                />
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  {t("scheduleHint")}
-                </p>
-              </div>
+              <ScheduleFields config={config} change={onConfigChange}>
+                <TagSelect value={String(config.tag_id ?? "")} onChange={tag_id=>onConfigChange({...config,tag_id,audience_confirmed:false})} t={t}/>
+              </ScheduleFields>
             )}
           </div>
         )}

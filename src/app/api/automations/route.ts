@@ -1,3 +1,4 @@
+import { scheduleSteps } from '@/lib/automations/schedule'
 import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/backend/server'
@@ -94,6 +95,7 @@ async function handlePOST(request: Request) {
   // progress mid-build.
   if (is_active) {
     const issues = [
+      ...scheduleSteps(effectiveTriggerType, effectiveSteps ?? []),
       ...validateTriggerForActivation(effectiveTriggerType, effectiveTriggerConfig ?? {}),
       ...validateStepsForActivation(
         (effectiveSteps ?? []) as unknown as { step_type: string; step_config: Record<string, unknown> }[],

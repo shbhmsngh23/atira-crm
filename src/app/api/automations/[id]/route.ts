@@ -1,3 +1,4 @@
+import { scheduleSteps } from '@/lib/automations/schedule'
 import { privateResponse } from '@/lib/backend/response-privacy'
 import { NextResponse } from 'next/server'
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -118,6 +119,7 @@ async function handlePATCH(
       ? (body.steps as { step_type: string; step_config: Record<string, unknown> }[])
       : await loadStepsTree(id)
     const issues = [
+      ...scheduleSteps(mergedTriggerType, mergedSteps),
       ...validateTriggerForActivation(mergedTriggerType, mergedTriggerConfig),
       ...validateStepsForActivation(mergedSteps),
     ]

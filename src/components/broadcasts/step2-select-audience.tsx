@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/backend/client';
+import {targetIds} from '@/lib/retarget'
+import {Retarget} from './retarget'
 import { parseBroadcastCsv } from '@/lib/broadcast-csv';
 import { CustomField, Tag } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -19,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
-type AudienceType = 'all' | 'tags' | 'custom_field' | 'csv';
+type AudienceType = 'all' | 'tags' | 'custom_field' | 'csv' | 'retarget';
 type CustomFieldOperator = 'is' | 'is_not' | 'contains';
 
 interface CustomFieldFilter {
@@ -30,6 +32,7 @@ interface CustomFieldFilter {
 
 interface AudienceConfig {
   type: AudienceType;
+  retarget?: import('@/lib/retarget').Target;
   tagIds?: string[];
   customField?: CustomFieldFilter;
   csvContacts?: { phone: string; name?: string }[];
@@ -87,6 +90,7 @@ export function Step2SelectAudience({
       description: t('selectAudience.csvDesc'),
       icon: Upload,
     },
+    {type:'retarget',label:'Retarget a campaign',description:'Follow up by delivery, read or reply status',icon:Filter},
   ], [t]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
@@ -153,6 +157,10 @@ export function Step2SelectAudience({
       // Base query — produces the superset before exclude is applied.
       let baseIds: Set<string> | null = null; // null means "all contacts"
 
+      if (audience.type==='retarget'){
+        commit(audience.retarget?.source?(await targetIds(supabase,audience.retarget,audience.excludeTagIds)).length:null)
+        return
+      }
       if (audience.type === 'all') {
         // Handled below — full-table count adjusted by excludes.
       } else if (
@@ -229,6 +237,7 @@ export function Step2SelectAudience({
     audience.type,
     audience.tagIds,
     audience.customField,
+    audience.retarget,
     audience.csvContacts,
     audience.excludeTagIds,
   ]);
@@ -296,6 +305,7 @@ export function Step2SelectAudience({
   }
 
   const isValid =
+    (audience.type==='retarget' && !!audience.retarget?.source) ||
     audience.type === 'all' ||
     (audience.type === 'tags' && audience.tagIds && audience.tagIds.length > 0) ||
     (audience.type === 'custom_field' &&
@@ -327,6 +337,7 @@ export function Step2SelectAudience({
                   type: option.type,
                   // Wipe shape fields from other types to avoid stale
                   // config leaking across selections.
+                  retarget: option.type==='retarget'?audience.retarget:undefined,
                   tagIds: option.type === 'tags' ? audience.tagIds : undefined,
                   customField:
                     option.type === 'custom_field'
@@ -362,6 +373,7 @@ export function Step2SelectAudience({
         })}
       </div>
 
+      {audience.type==='retarget' && <Retarget value={audience.retarget} change={retarget=>onUpdate({...audience,retarget})}/>}
       {audience.type === 'tags' && (
         <div className="rounded-xl border border-border bg-card/50 p-4">
           <p className="mb-3 text-sm font-medium text-foreground">{t('selectAudience.selectTags')}</p>

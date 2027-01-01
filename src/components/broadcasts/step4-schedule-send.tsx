@@ -17,8 +17,11 @@ import {
 import { ArrowLeft, CalendarClock, Send, Loader2, Users, Save } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import {segments,targetIds} from '@/lib/retarget'
 interface AudienceConfig {
+  excludeTagIds?:string[];
   type: string;
+  retarget?: import('@/lib/retarget').Target;
   tagIds?: string[];
   csvContacts?: { phone: string; name?: string }[];
 }
@@ -78,7 +81,9 @@ export function Step4ScheduleSend({
       try {
         const supabase = createClient();
 
-        if (audience.type === 'all') {
+        if(audience.type==='retarget'){
+          setEstimatedReach(await targetIds(supabase,audience.retarget,audience.excludeTagIds).then(ids=>ids.length).catch(()=>0))
+        }else if (audience.type === 'all') {
           const { count } = await supabase
             .from('contacts')
             .select('*', { count: 'exact', head: true });
@@ -105,7 +110,7 @@ export function Step4ScheduleSend({
   }, [audience]);
 
   const audienceLabel =
-    audience.type === 'all'
+    audience.type==='retarget' && audience.retarget ? segments[audience.retarget.segment] : audience.type === 'all'
       ? t('scheduleSend.audienceAll')
       : audience.type === 'tags'
         ? t('scheduleSend.audienceTags')

@@ -49,7 +49,8 @@ let total = 0;
 const flows = [],
   agents = [];
 (async () => {
-  const showInsights=process.env.ATIRA_SHOW_INSIGHTS==='1';
+  const schedules=process.env.ATIRA_SCHEDULES==='1';
+  const showInsights=schedules||process.env.ATIRA_SHOW_INSIGHTS==='1';
   const showCommerce=process.env.ATIRA_SHOW_COMMERCE==='1';
   const browser = await chromium.launch({ channel:'chrome', headless: !(showCommerce||showInsights), slowMo:showCommerce||showInsights?320:0 });
   try {
@@ -352,7 +353,7 @@ const flows = [],
           .slice(-450)
       );
     const exercise = async (name, fn) => {
-      if(showInsights&&!name.startsWith('advanced '))return;
+      if(showInsights&&!name.startsWith(schedules?'recurring ':'advanced '))return;
       if(showCommerce&&!name.startsWith("commerce "))return;
       if(!showCommerce&&process.env.ATIRA_ALERTS_ONLY==='1'&&!/^(incoming, failed send|private notifications)/.test(name))return;
       try {
@@ -550,6 +551,56 @@ const flows = [],
       await p.addStyleTag({content:'nextjs-portal{display:none!important}'})
       await p.screenshot({path:process.env.ATIRA_INSIGHT_PREVIEW+'/'+name+'.png',animations:'disabled'})
     }
+    await exercise('recurring schedules persist local time and audience consent',async()=>{
+      const tag=randomUUID()
+      db.tags=[{id:tag,name:'Members · opted in',color:'#169989'}]
+      await go('/automations/new')
+      await p.getByPlaceholder('Untitled automation').fill('Member updates · Monday and Thursday')
+      await p.getByText('Trigger',{exact:true}).first().click()
+      await p.getByLabel('Trigger type',{exact:true}).selectOption('time_based')
+      const panel=p.getByRole('region',{name:'Recurring schedule'})
+      await panel.getByLabel('Local time').fill('10:30')
+      await panel.getByLabel('Schedule time zone').selectOption('Asia/Kolkata')
+      for(const day of ['Mon','Thu'])await panel.getByRole('button',{name:day,exact:true}).click()
+      await panel.locator('select').last().selectOption(tag)
+      await panel.getByRole('checkbox').check()
+      await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+      await capture('schedule')
+      await click('Save Draft')
+      await p.waitForURL('**/automations/*/edit')
+      await p.getByText('Trigger',{exact:true}).first().click()
+      await panel.getByRole('checkbox').waitFor()
+      assert(await panel.getByRole('checkbox').isChecked())
+      assert.deepEqual(db.automations.at(-1).trigger_config.days,[1,4])
+      assert.equal(await panel.getByLabel('Local time').inputValue(),'10:30')
+      await p.goto('about:blank')
+      db.automations=[];db.tags=[]
+    })
+    await exercise('recurring follow-up audience counts and draft',async()=>{
+      const source=randomUUID()
+      db.broadcasts=[{id:source,status:'sent',name:'Member launch',created_at:'2026-11-22T12:00:00Z'}]
+      db.broadcast_recipients=Array.from({length:700},(_,i)=>({id:randomUUID(),broadcast_id:source,contact_id:randomUUID(),status:i<200?'read':i<600?'delivered':'replied'}))
+      await go('/broadcasts/new')
+      await p.getByText('test_hello',{exact:true}).click()
+      await click('Next')
+      await p.getByText('Retarget a campaign',{exact:true}).click()
+      await p.getByLabel('Source campaign').selectOption(source)
+      const count=p.getByText('estimated recipients',{exact:true}).locator('..')
+      await count.filter({hasText:'200'}).waitFor()
+      for(const [key,n] of [['unread','400'],['responded','100'],['noReply','600']]){
+        await p.getByLabel('Recipient segment').selectOption(key)
+        await count.filter({hasText:n}).waitFor()
+      }
+      await p.getByRole('region',{name:'Retargeting audience'}).evaluate(el=>el.scrollIntoView({block:'center'}))
+      await capture('retarget')
+      await click('Next');await click('Next')
+      await p.locator('input[placeholder]').first().fill('Member launch follow-up')
+      await p.getByRole('button',{name:/Save as Draft/i}).click()
+      await p.waitForTimeout(800)
+      assert.deepEqual(db.broadcasts.at(-1).audience_filter.retarget,{source,segment:'noReply'})
+      await p.goto('about:blank')
+      db.broadcasts=[];db.broadcast_recipients=[]
+    })
     await exercise('advanced automation groups and no-send preview',async()=>{
       await go('/automations/new')
       await p.getByPlaceholder('Untitled automation').fill('Pricing requests · business hours')

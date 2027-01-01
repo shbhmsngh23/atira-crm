@@ -43,6 +43,7 @@ interface SendTextArgs {
 }
 
 interface SendTemplateArgs {
+  scheduled?: boolean
   accountId: string
   userId: string
   conversationId: string
@@ -173,6 +174,10 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
 
   const attempt = async (phone: string): Promise<string> => {
     if (input.kind === 'template') {
+      if(input.scheduled){
+        const check=await db.rpc('broadcast_allowed',{workspace:input.accountId,destination:phone})
+        if(check.error||check.data!==true)throw new Error('Scheduled send suppressed')
+      }
       const r = await sendTemplateMessage({
         phoneNumberId: config.phone_number_id,
         accessToken,
@@ -195,7 +200,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   // Same phone-variant retry as /api/whatsapp/send — Meta sandbox and
   // numbers registered with/without a trunk 0 both require this to
   // reliably land a message.
-  const variants = sendTarget.isPhone ? phoneVariants(sanitized) : [sanitized]
+  const variants = input.kind==='template' && input.scheduled ? [sanitized] : sendTarget.isPhone ? phoneVariants(sanitized) : [sanitized]
   let workingPhone = sanitized
   let waMessageId = ''
   let lastError: unknown = null

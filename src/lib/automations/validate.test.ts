@@ -269,7 +269,7 @@ describe("validateTriggerForActivation", () => {
       { path: "trigger.schedule", message: "schedule is required" },
     ]);
     expect(
-      validateTriggerForActivation("time_based", { schedule: "0 9 * * *" }),
+      validateTriggerForActivation("time_based", { schedule: "09:00",zone:"UTC",days:[1],tag_id:"11111111-1111-1111-1111-111111111111",audience_confirmed:true }),
     ).toEqual([]);
   });
 

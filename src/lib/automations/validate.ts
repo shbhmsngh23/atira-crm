@@ -1,3 +1,4 @@
+import { scheduleProblem } from './schedule'
 import { invalidGroup } from './filters'
 import type { AutomationTriggerType } from '@/types'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
@@ -192,9 +193,8 @@ export function validateTriggerForActivation(
       })
     }
   } else if (triggerType === 'time_based') {
-    if (!nonEmpty(cfg.schedule)) {
-      issues.push({ path: 'trigger.schedule', message: 'schedule is required' })
-    }
+    const problem = scheduleProblem(cfg)
+    if (problem) issues.push({ path: 'trigger.schedule', message: problem })
   } else if (triggerType === 'tag_added') {
     if (!nonEmpty(cfg.tag_id)) {
       issues.push({ path: 'trigger.tag_id', message: 'tag is required' })

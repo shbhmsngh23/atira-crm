@@ -1,5 +1,6 @@
 'use client';
 
+import {targetContacts} from '@/lib/retarget'
 import { useState } from 'react';
 import { createClient } from '@/lib/backend/client';
 import { useAuth } from '@/hooks/use-auth';
@@ -15,7 +16,8 @@ export interface CustomFieldFilter {
 }
 
 export interface AudienceConfig {
-  type: 'all' | 'tags' | 'custom_field' | 'csv';
+  type: 'all' | 'tags' | 'custom_field' | 'csv' | 'retarget';
+  retarget?: import('@/lib/retarget').Target;
   tagIds?: string[];
   customField?: CustomFieldFilter;
   csvContacts?: { phone: string; name?: string }[];
@@ -158,6 +160,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
 
     let contacts: Contact[] = [];
 
+    if(audience.type==='retarget')return targetContacts(supabase,audience.retarget,audience.excludeTagIds)
     if (audience.type === 'all') {
       const { data, error } = await supabase.from('contacts').select('*');
       if (error) throw new Error(`Failed to fetch contacts: ${error.message}`);
@@ -379,6 +382,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
           template_variables: payload.variables,
           audience_filter: {
             type: payload.audience.type,
+            retarget: payload.audience.retarget,
             tagIds: payload.audience.tagIds,
             customField: payload.audience.customField,
             excludeTagIds: payload.audience.excludeTagIds,

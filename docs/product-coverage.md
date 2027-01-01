@@ -221,3 +221,13 @@ Choose All or Any in the automation builder. Combine up to ten message, company,
 Compare a UTC date range with the preceding period of equal length. Template results group by language and use combined counts for rates. The activity chart shows up to 30 active days. Open a broadcast for delivery, read and reply times measured from send. Each metric excludes missing, invalid or negative intervals independently. Timing exports use seconds. A missing receipt does not count as a zero-second response.
 
 Run npm test and npm run typecheck. With the local development server running, use ATIRA_SHOW_INSIGHTS=1 npm run test:ui for the focused Chrome walkthrough with simulated data. Live channel delivery and provider timestamp quality require separate checks.
+
+### Recurring schedules and retargeting (deployment pending)
+
+Apply migration 069 before enabling schedules. The authenticated automation cron must run at least every five minutes. Choose Time-Based, local time, time zone, weekdays and an audience tag. Confirm permission before activation. Legacy cron strings stay dormant. A pass within 15 minutes of the selected local time snapshots the audience once per local day. Missed wall times during a daylight saving jump are skipped. The repeated hour runs once. Avoid activating during the start window unless an immediate run is intended.
+
+Each pass claims up to 50 contacts and stops starting new work after 20 seconds. Claims expire from eligibility six hours after the snapshot. Claims are at most once. A crash after claiming can lose a delivery. A paused schedule can resume remaining eligible work before expiry. Only eligible phone contacts qualify. Template sends need a WhatsApp conversation. Use broadcast scheduling for high-volume delivery. Monitor worker capacity and run logs before enabling customer traffic.
+
+In a new broadcast choose Retarget a campaign and select a sent source. Counts use available receipts. Missing receipts do not prove a message was ignored. Contacts are deduplicated and excluded tags are subtracted. Queuing snapshots the segment. Later replies do not remove recipients from that snapshot. The delivery worker checks opt-outs. Estimates can exceed actual sends.
+
+Run bash tests/schedules-db.sh for an isolated PostgreSQL check. Use ATIRA_SCHEDULES=1 npm run test:ui against the local test server on port 3168 for a Chrome walkthrough with synthetic data.
