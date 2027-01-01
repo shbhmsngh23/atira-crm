@@ -1,5 +1,8 @@
 "use client";
 
+import { ThreadSearch } from "./thread-search"
+import { emptySearch,matchingMessages } from "@/lib/thread-search"
+import { Search } from "lucide-react"
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/backend/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -38,7 +41,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { MessageBubble } from "./message-bubble";
 import { MessageActions } from "./message-actions";
 import { MediaLightbox } from "./media-lightbox";
@@ -463,13 +465,23 @@ export function MessageThread({
       });
   }, [conversationId, hasUnread]);
 
+  const [searchSession,setSearchSession]=useState<{thread:string;query:typeof emptySearch;selected?:string}|null>(null)
+  const search=searchSession?.thread===conversationId?searchSession:null
+  const found=useMemo(()=>search?matchingMessages(messages,search.thread,search.query):[],[messages,search])
+  const selectedIndex=found.indexOf(search?.selected??"")
+  const position=selectedIndex<0?found.length-1:selectedIndex
+  const selected=found[position]
+  const hit=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(selected&&!loading)hit.current?.scrollIntoView({block:"center"})
+  },[selected,loading])
   // Auto-scroll to bottom on new messages
   useEffect(() => {
-    if (scrollRef.current) {
+    if (!search && scrollRef.current) {
       const el = scrollRef.current;
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, search]);
 
   const handleSend = useCallback(
     async (text: string, replyToId?: string) => {
@@ -782,7 +794,7 @@ export function MessageThread({
         preview: buildReplyPreview(msg, tQuote),
       });
     },
-    [authorLabelFor],
+    [authorLabelFor, tQuote],
   );
 
   // Single reaction-set primitive. emoji === "" removes; otherwise adds/swaps.
@@ -1002,6 +1014,7 @@ export function MessageThread({
             </button>
           )}
 
+          <button type="button" aria-label="Search this conversation" aria-expanded={!!search} className="rounded-md p-1.5 hover:bg-muted" onClick={()=>setSearchSession(search?null:{thread:conversation.id,query:emptySearch})}><Search size={16}/></button>
           {/* Manual refresh — forces a refetch of the messages + the
               conversation list (the parent bumps its resyncToken). Useful
               when realtime missed an event or the agent just wants to be
@@ -1120,6 +1133,7 @@ export function MessageThread({
         </div>
       </div>
 
+      {search&&<ThreadSearch query={search.query} change={query=>setSearchSession({thread:conversation.id,query})} position={position} total={found.length} move={delta=>{if(found.length)setSearchSession({...search,selected:found[(position+delta+found.length)%found.length]})}} close={()=>setSearchSession(null)}/>}
       {/* Messages Area */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
         {loading ? (
@@ -1171,8 +1185,8 @@ export function MessageThread({
                       void postReaction(msg.id, next);
                     };
                     return (
+                      <div key={msg.id} ref={selected===msg.id?hit:undefined} aria-current={selected===msg.id?true:undefined} className={selected===msg.id?"rounded-lg ring-2 ring-primary bg-primary/10":undefined}>
                       <MessageActions
-                        key={msg.id}
                         message={msg}
                         onReply={() => handleStartReply(msg)}
                         onReact={(emoji) => {
@@ -1187,7 +1201,7 @@ export function MessageThread({
                           onToggleReaction={handlePillToggle}
                           onOpenMedia={handleMediaChange}
                         />
-                      </MessageActions>
+                      </MessageActions></div>
                     );
                   })}
                 </div>

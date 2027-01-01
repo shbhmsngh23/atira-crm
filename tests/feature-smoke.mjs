@@ -50,7 +50,9 @@ const flows = [],
   agents = [];
 (async () => {
   const schedules=process.env.ATIRA_SCHEDULES==='1';
-  const showInsights=schedules||process.env.ATIRA_SHOW_INSIGHTS==='1';
+  const costs=process.env.ATIRA_RETURNS==='1';
+  const searchDemo=process.env.ATIRA_THREAD_SEARCH==='1';
+  const showInsights=searchDemo||costs||schedules||process.env.ATIRA_SHOW_INSIGHTS==='1';
   const showCommerce=process.env.ATIRA_SHOW_COMMERCE==='1';
   const browser = await chromium.launch({ channel:'chrome', headless: !(showCommerce||showInsights), slowMo:showCommerce||showInsights?320:0 });
   try {
@@ -77,6 +79,7 @@ const flows = [],
     let due=null,finance=null,refundState=null
     const stock={1234567890:{quantity:12,available:true}}
     const chat=randomUUID()
+    let savedCost=null
     db.agent_schedule=[];
     await ctx.route('**/*', async (r) => {
       const req = r.request(),
@@ -87,6 +90,16 @@ const flows = [],
       const send = (json) => r.fulfill({ json });
       const method = req.method();
       const data = req.postData() ? JSON.parse(req.postData()) : {};
+      if(path==='/api/broadcasts/returns'){
+        if(method==='POST'){
+          assert.equal(data.revision,savedCost?.revision??null)
+          savedCost={amount:Number(data.amount),currency:data.currency,revision:randomUUID(),recorded_at:new Date().toISOString()}
+          return send({saved:true})
+        }
+        const rows=[{currency_code:'INR',orders:24,gross:'38750.00',refunds:'1250.00',oldest_check:'2026-11-26T12:00:00Z'}]
+        if(url.searchParams.get('days')==='30')rows.push({currency_code:null,orders:3})
+        return send({spend:savedCost,connected:true,rows})
+      }
       if(path==='/api/commerce/connections'){
         if(method==='GET')return send({connections:[...linked.values()],available:vendors,fields:[{id:regionField,field_name:'Sales region'}]})
         const provider=data.provider, row=linked.get(provider)
@@ -353,7 +366,7 @@ const flows = [],
           .slice(-450)
       );
     const exercise = async (name, fn) => {
-      if(showInsights&&!name.startsWith(schedules?'recurring ':'advanced '))return;
+      if(showInsights&&!name.startsWith(searchDemo?'thread search ':costs?'returns ':schedules?'recurring ':'advanced '))return;
       if(showCommerce&&!name.startsWith("commerce "))return;
       if(!showCommerce&&process.env.ATIRA_ALERTS_ONLY==='1'&&!/^(incoming, failed send|private notifications)/.test(name))return;
       try {
@@ -551,6 +564,33 @@ const flows = [],
       await p.addStyleTag({content:'nextjs-portal{display:none!important}'})
       await p.screenshot({path:process.env.ATIRA_INSIGHT_PREVIEW+'/'+name+'.png',animations:'disabled'})
     }
+    await exercise('returns spend validation, attribution windows, reload and export',async()=>{
+      const id=randomUUID()
+      db.broadcasts=[{id,account_id,status:'sent',name:'November collection',template_name:'member_update',template_language:'en',created_at:'2026-11-22T12:00:00Z',total_recipients:1500,sent_count:1490,delivered_count:1450,read_count:1030,replied_count:125,failed_count:10}]
+      await go('/broadcasts/'+id)
+      const panel=p.getByRole('region',{name:'Campaign returns'})
+      await click('Spend and Shopify conversions')
+      const amount=panel.getByLabel('Manual campaign spend')
+      await amount.fill('-10')
+      assert(await panel.getByRole('button',{name:'Save spend'}).isDisabled())
+      await amount.fill('2500')
+      await click('Save spend')
+      await panel.getByText('15.00×').waitFor()
+      await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+      await capture('returns')
+      const [dl]=await Promise.all([p.waitForEvent('download'),click('Export returns')])
+      const csv=await (await import('node:fs/promises')).readFile(await dl.path(),'utf8')
+      assert(csv.includes('37500,15.0000,104.1667'))
+      await panel.getByLabel('Attribution window').selectOption('30')
+      await panel.getByText(/3 orders await payment/).waitFor()
+      assert.equal(await panel.getByText('15.00×').count(),0)
+      await p.reload()
+      await click('Spend and Shopify conversions')
+      await panel.getByText('15.00×').waitFor()
+      assert.equal(await amount.inputValue(),'2500')
+      await p.goto('about:blank')
+      db.broadcasts=[];savedCost=null
+    })
     await exercise('recurring schedules persist local time and audience consent',async()=>{
       const tag=randomUUID()
       db.tags=[{id:tag,name:'Members · opted in',color:'#169989'}]
@@ -944,6 +984,27 @@ const flows = [],
       await click('Continue to inbox');
       await p.getByText('Your workspace inbox').waitFor();
     });
+    for (const channel of ['whatsapp','instagram','messenger']) await exercise('thread search '+channel,async()=>{
+      const contact={...db.contacts[0],name:'Mira'}
+      const conversation_id=randomUUID(),at=new Date().toISOString()
+      db.conversations=[{id:conversation_id,account_id,contact_id:contact.id,contact,channel,user_id:id,unread_count:0,restricted_chat:false,status:'open',last_message_text:'Thanks for your help!',created_at:at,updated_at:at,last_message_at:at,ai_revision:0,ai_autoreply_disabled:false}]
+      db.messages=['Hi, is my order ready?','Your order is ready for pickup.','Can I collect it tomorrow?','Yes, we open at 10.','Thanks for your help!'].map((content_text,i)=>({id:randomUUID(),conversation_id,content_type:'text',content_text,sender_type:i%2?'agent':'customer',created_at:new Date(Date.now()-(5-i)*60000).toISOString(),status:'delivered'}))
+      await go('/inbox?c='+conversation_id)
+      await click('Search this conversation')
+      await p.getByLabel('Find message').fill('ORDER')
+      await p.getByText('2 of 2',{exact:true}).waitFor()
+      await click('Previous match')
+      await p.locator('[aria-current="true"]').filter({hasText:'is my order ready'}).waitFor()
+      await capture('search-'+channel)
+      await p.getByLabel('Message sender',{exact:true}).selectOption('agent')
+      await p.getByText('1 of 1',{exact:true}).waitFor()
+      await p.getByLabel('Message type',{exact:true}).selectOption('video')
+      await p.getByText('No matches',{exact:true}).waitFor()
+      await p.getByLabel('Find message').press('Escape')
+      assert.equal(await p.getByLabel('Find message').count(),0)
+      await p.goto('about:blank')
+      db.messages=[];db.conversations=[]
+    })
     for (const channel of ['whatsapp','instagram','messenger']) await exercise('reply controls '+channel,async()=>{
       db.whatsapp_config=[{account_id,status:'connected'}]
       const contact={...db.contacts[0],name:'Mira'}

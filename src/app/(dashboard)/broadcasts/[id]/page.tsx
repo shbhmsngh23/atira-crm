@@ -1,5 +1,6 @@
 'use client';
 
+import {CampaignReturns} from '@/components/broadcasts/returns'
 import {duration,receiptTimes} from '@/lib/dashboard/receipt-times';
 import {failureReasons,collectPages,inSegment,segmentLabels} from '@/lib/campaign-segments';
 import { useRef,useCallback, useEffect, useMemo, useState } from 'react';
@@ -584,6 +585,7 @@ export default function BroadcastDetailPage() {
       </div>
 
       <FunnelChart steps={funnelSteps} />
+      <CampaignReturns key={broadcast.id} campaign={broadcast}/>
       <section aria-label="Receipt timing" className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">Time from send</h2>

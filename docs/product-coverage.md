@@ -231,3 +231,15 @@ Each pass claims up to 50 contacts and stops starting new work after 20 seconds.
 In a new broadcast choose Retarget a campaign and select a sent source. Counts use available receipts. Missing receipts do not prove a message was ignored. Contacts are deduplicated and excluded tags are subtracted. Queuing snapshots the segment. Later replies do not remove recipients from that snapshot. The delivery worker checks opt-outs. Estimates can exceed actual sends.
 
 Run bash tests/schedules-db.sh for an isolated PostgreSQL check. Use ATIRA_SCHEDULES=1 npm run test:ui against the local test server on port 3168 for a Chrome walkthrough with synthetic data.
+
+### Campaign spend and Shopify attribution (070, deployment pending)
+
+Workspace owners and administrators can open a started broadcast and expand Spend and Shopify conversions. Enter the total invoice amount for this campaign in its billing currency. This is a reporting entry only. It neither reads the Meta invoice nor debits the wallet. A second manager editing an older version must refresh before overwriting newer figures.
+
+A Shopify cart linked to an order is credited to the most recent WhatsApp delivery to the same workspace contact on or before cart creation. Choose 1, 7 or 30 elapsed days. A tie uses the highest campaign UUID. Deleted or subsequently merged contacts and late receipts can change the results. No click or causal relationship is implied. Only Atira-linked carts are counted. Net revenue subtracts recorded refunds from order totals and does not represent profit. Costs per reply and delivery use broadcast totals. Currency groups are never added together. Unconfirmed payments or refunds suppress order cost and revenue multiples. Reconcile payments in Commerce before interpreting the export. CSV includes the oldest stored reconciliation timestamp per currency.
+
+Run migration 070 outside an enclosing transaction for its concurrent index. Run bash tests/returns-db.sh locally for isolated PostgreSQL attribution checks. Use ATIRA_RETURNS=1 npm run test:ui with the development server on port 3168 for the simulated Chrome walkthrough. Before rollout, verify real order reconciliation and invoice inputs on a designated test workspace.
+
+### Search within an inbox conversation (deployment pending)
+
+Open a WhatsApp, Instagram or Messenger conversation and choose Search this conversation. Search loaded text and template names, filter by sender, message type and inclusive local dates, then use Enter or Shift+Enter to move through matches. Escape closes search. Search uses the messages already visible to the workspace user. It cannot retrieve unloaded history. No search text is sent to an external provider. Use ATIRA_THREAD_SEARCH=1 npm run test:ui to run the three local channel fixtures.
