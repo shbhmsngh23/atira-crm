@@ -1,3 +1,4 @@
+import { validateFields, textValue, type Fields } from './custom';
 import type { SupabaseClient } from '@/lib/backend/db-types';
 import { loadBillingState } from '@/lib/billing/server';
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption';
@@ -28,6 +29,8 @@ type Pair = {
   remote_id: string;
   baseline: string | null;
   field_map?: Mapping;
+  custom_map?: Fields;
+  bulk_domain?: string;
   automatic?: boolean;
   status: string;
 };
@@ -86,6 +89,36 @@ export async function runPair(db: SupabaseClient, id: string, pairId: string) {
       .single();
     if (!contact.data) throw Error();
     const local = person(contact.data.name, contact.data.email);
+    if (
+      creating &&
+      link.bulk_domain &&
+      local.email.split('@')[1] !== link.bulk_domain
+    )
+      throw Error();
+    const custom = validateFields(c.provider, link.custom_map);
+    const keys = Object.keys(custom);
+    if (keys.length) {
+      const definitions = await db
+        .from('custom_fields')
+        .select('id')
+        .eq('account_id', c.account_id)
+        .eq('field_type', 'text')
+        .in('id', keys);
+      if (definitions.error || definitions.data?.length !== keys.length)
+        throw Error();
+      const values = await db
+        .from('contact_custom_values')
+        .select('custom_field_id,value')
+        .eq('contact_id', link.contact_id)
+        .in('custom_field_id', keys);
+      if (values.error || !values.data) throw Error();
+      const indexed = new Map(
+        values.data.map((row) => [row.custom_field_id, row.value])
+      );
+      local.custom = Object.fromEntries(
+        keys.map((key) => [key, textValue(indexed.get(key))])
+      );
+    }
     let token: Tokens = JSON.parse(decrypt(c.credentials));
     if (token.expires < Date.now() + 60000) {
       token = await exchange(c.provider, c.destination, token);
@@ -121,7 +154,8 @@ export async function runPair(db: SupabaseClient, id: string, pairId: string) {
             .select('id')
             .single();
           if (!claim.data) throw Error();
-        }
+        },
+        custom
       );
       const saved = await db
         .from('connector_pairs')
@@ -145,14 +179,23 @@ export async function runPair(db: SupabaseClient, id: string, pairId: string) {
       c.destination,
       link.remote_id,
       token,
-      link.field_map
+      link.field_map,
+      custom
     );
     const action = direction(local, remote.value, link.baseline);
     if (action === 'Conflict') {
       await update('Conflict');
       return true;
     }
-    if (action === 'Import') {
+    if (action === 'Import' && keys.length) {
+      const saved = await db.rpc('apply_connector_import', {
+        pair_id: pairId,
+        tenant: c.account_id,
+        expected: { ...contact.data, custom: local.custom },
+        incoming: remote.value,
+      });
+      if (saved.error || saved.data !== true) throw Error();
+    } else if (action === 'Import') {
       const saved = await db
         .from('contacts')
         .update({ ...remote.value, updated_at: time() })
@@ -193,17 +236,38 @@ export async function runPair(db: SupabaseClient, id: string, pairId: string) {
 export async function syncDue(db: SupabaseClient) {
   await db.from('connector_states').delete().lt('expires_at', time());
   const jobs = await db
-    .from('connector_pairs')
-    .select('id,connection_id')
-    .lt('due', time())
-    .order('due')
-    .limit(40);
+    .from('connector_batches')
+    .select('id')
+    .eq('state', 'Running')
+    .order('touched_at')
+    .limit(8);
   if (jobs.error) throw Error();
-  const seen = new Set<string>();
-  const batch = (jobs.data || [])
-    .filter((j) => !seen.has(j.connection_id) && seen.add(j.connection_id))
-    .slice(0, 4);
-  await Promise.allSettled(
-    batch.map((j) => runPair(db, j.connection_id, j.id))
+  for (const job of jobs.data ?? []) {
+    const result = await db.rpc('advance_connector_batch', {
+      batch_id: job.id,
+    });
+    if (result.error) console.error('[contacts] queue page failed');
+  }
+  const heads = await db.rpc('due_connector_heads');
+  if (heads.error) throw Error();
+  const deadline = Date.now() + 20000;
+  await Promise.all(
+    (heads.data ?? []).map(
+      async ({ connection_id: id }: { connection_id: string }) => {
+        const due = await db
+          .from('connector_pairs')
+          .select('id')
+          .eq('connection_id', id)
+          .lt('due', time())
+          .order('due')
+          .order('id')
+          .limit(20);
+        if (due.error) throw Error();
+        for (const pair of due.data ?? []) {
+          if (Date.now() >= deadline || !(await runPair(db, id, pair.id)))
+            break;
+        }
+      }
+    )
   );
 }

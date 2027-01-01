@@ -107,3 +107,91 @@ it('binds a real connect and callback to one workspace, browser and owner', asyn
   expect(saved).not.toContain('refresh');
   expect(JSON.parse(decrypt(saved)).refresh).toBe('refresh');
 });
+
+it('requires owner confirmation, validates mapping ownership and snapshots stored settings for full batches', async () => {
+  const origin = 'https://crm.invalid';
+  vi.stubEnv('APP_URL', origin);
+  const field = '00000000-0000-0000-0000-000000000001';
+  const saved: Record<string, unknown>[] = [];
+  const db = new PostgrestClient('https://db.invalid', {
+    fetch: async (input, init) => {
+      const path = new URL(String(input));
+      if (path.pathname === '/connector_accounts' && init?.method === 'GET') {
+        expect(path.searchParams.get('account_id')).toBe('eq.workspace');
+        return Response.json([
+          {
+            id: 'c',
+            owner_id: 'owner',
+            field_map: 'alternate',
+            custom_map: { [field]: 'region' },
+          },
+        ]);
+      }
+      if (path.pathname === '/custom_fields') {
+        expect(path.searchParams.get('account_id')).toBe('eq.workspace');
+        return Response.json([{ id: field }]);
+      }
+      if (path.pathname === '/connector_batches') {
+        saved.push(JSON.parse(String(init?.body)));
+        return new Response(null, { status: 201 });
+      }
+      return new Response(null, { status: 400 });
+    },
+  });
+  auth.db.mockReturnValue(db);
+  const run = (extra: object) =>
+    POST(
+      new NextRequest(origin + '/api/commerce/connections', {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'HubSpot',
+          connection: 'c',
+          ...extra,
+        }),
+      })
+    );
+  expect(
+    (
+      await run({
+        action: 'rule',
+        domain: '',
+        mapping: 'standard',
+        custom: { [field.replace(/1$/, '2')]: 'region' },
+      })
+    ).status
+  ).toBe(400);
+  expect((await run({ action: 'createAll', confirm: 'HubSpot' })).status).toBe(
+    400
+  );
+  expect((await run({ action: 'syncAll', confirm: 'Zoho' })).status).toBe(400);
+  expect(
+    (
+      await run({
+        action: 'createAll',
+        confirm: 'HubSpot',
+        all: true,
+        connection: 'foreign',
+      })
+    ).status
+  ).toBe(409);
+  expect(
+    (
+      await run({
+        action: 'createAll',
+        confirm: 'HubSpot',
+        domain: 'EXAMPLE.invalid',
+        custom_map: { bad: 'phone' },
+      })
+    ).status
+  ).toBe(200);
+  expect(saved).toEqual([
+    {
+      connection_id: 'c',
+      operation: 'createAll',
+      domain: 'example.invalid',
+      field_map: 'alternate',
+      custom_map: { [field]: 'region' },
+    },
+  ]);
+});

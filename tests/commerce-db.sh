@@ -79,3 +79,71 @@ SQL
 [[ $(sql -c "select count(*) from connector_pairs") == 1 ]]
 [[ $(sql -c "select field_map from connector_pairs where automatic and contact_id=md5('yes')::uuid") == alternate ]]
 echo 'PASS opt-in domain, mapping, account boundary and migration replay'
+
+sql <<'SQL'
+alter table contacts add column created_at timestamptz default now(), add column updated_at timestamptz default now();
+create table custom_fields(id uuid primary key, account_id uuid, field_type text);
+create table contact_custom_values(contact_id uuid, custom_field_id uuid, value text, unique(contact_id,custom_field_id));
+grant select,update on contacts,custom_fields to service_role;
+grant select,update,insert on contact_custom_values to service_role;
+SQL
+for i in 1 2; do sql <supabase/migrations/068_connector_bulk_fields.sql; done
+sql <<'SQL'
+insert into custom_fields values(md5('field')::uuid,md5('a')::uuid,'text');
+update connector_accounts set custom_map=jsonb_build_object(md5('field')::uuid::text,'city');
+insert into contacts(id,account_id,name,email) values(md5('auto')::uuid,md5('a')::uuid,'Auto','auto@example.invalid');
+insert into contacts(id,account_id,name,email) select md5(i::text)::uuid,md5('a')::uuid,'User '||i,i||'@batch.invalid' from generate_series(1,1201)i;
+insert into contacts(id,account_id,name,email) values(md5('foreign')::uuid,md5('b')::uuid,'Foreign','foreign@batch.invalid');
+set role service_role;
+insert into connector_batches(id,connection_id,operation,domain,field_map,custom_map)
+select md5('create')::uuid,id,'createAll','batch.invalid',field_map,custom_map from connector_accounts;
+SQL
+[[ $(sql -c "select has_function_privilege('authenticated','advance_connector_batch(uuid)','execute') or has_table_privilege('anon','connector_batches','select')") == f ]]
+advance(){ sql -c "set role service_role; select advance_connector_batch(md5('$1')::uuid)" >/dev/null; }
+for i in {1..6}; do advance create & done; wait
+for i in {1..6}; do advance create; done
+[[ $(sql -c "select queued from connector_batches where state='Queued'") == 1201 ]]
+[[ $(sql -c "select count(*) from connector_pairs where custom_map <> '{}'") == 1202 ]]
+sql <<'SQL'
+set role service_role;
+update connector_pairs set remote_id=contact_id::text,due=now()+interval '1 hour' where bulk_domain='batch.invalid';
+insert into connector_batches(id,connection_id,operation,field_map,custom_map)
+select md5('sync')::uuid,id,'syncAll',field_map,custom_map from connector_accounts;
+SQL
+for i in {1..6}; do advance sync; done
+[[ $(sql -c "select count(*) from connector_pairs where bulk_domain is not null and due<=now()") == 1201 ]]
+[[ $(sql -c "select count(*) from due_connector_heads()") == 1 ]]
+sql <<'SQL'
+set role service_role;
+do $$
+declare
+ p uuid; expected jsonb; incoming jsonb;
+begin
+ select l.id,to_jsonb(c)||jsonb_build_object('custom',jsonb_build_object(md5('field')::uuid::text,'')) into p,expected
+ from connector_pairs l join contacts c on c.id=l.contact_id where c.id=md5('auto')::uuid;
+ incoming:=jsonb_build_object('name','Edited','email','auto@example.invalid','custom',jsonb_build_object(md5('field')::uuid::text,'Mumbai'));
+ if apply_connector_import(p,md5('b')::uuid,expected,incoming) then raise exception 'wrong tenant'; end if;
+ if not apply_connector_import(p,md5('a')::uuid,expected,incoming) then raise exception 'update failed'; end if;
+ if apply_connector_import(p,md5('a')::uuid,expected,incoming) then raise exception 'stale import'; end if;
+end $$;
+SQL
+[[ $(sql -c "select value from contact_custom_values") == Mumbai ]]
+echo 'PASS 1201 rows, concurrent page claims, queue replay, tenant isolation and atomic mapped imports'
+sql <<'SQL'
+set role service_role;
+insert into connector_batches(id,connection_id,operation,field_map,custom_map)
+select md5('stop')::uuid,id,'syncAll',field_map,custom_map from connector_accounts;
+do $$
+begin
+ begin
+  insert into connector_batches(connection_id,operation,field_map,custom_map)
+  select id,'createAll',field_map,custom_map from connector_accounts;
+  raise exception 'second concurrent scan permitted';
+ exception when unique_violation then null;
+ end;
+end $$;
+update connector_batches set state='Stopped' where id=md5('stop')::uuid;
+SQL
+advance stop
+[[ $(sql -c "select scanned from connector_batches where id=md5('stop')::uuid") == 0 ]]
+echo 'PASS single active batch and stop before next page'

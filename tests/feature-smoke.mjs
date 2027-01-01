@@ -69,6 +69,8 @@ const flows = [],
     const commerceActions=[]
     const exportsSent=[]
     const linked=new Map()
+    const regionField=randomUUID()
+    const regionTargets={HubSpot:'region',Salesforce:'Region__c',Zoho:'Region','Google Sheets':'F'}
     const vendors=['HubSpot','Salesforce','Zoho','Google Sheets']
     let due=null,finance=null,refundState=null
     const stock={1234567890:{quantity:12,available:true}}
@@ -84,14 +86,21 @@ const flows = [],
       const method = req.method();
       const data = req.postData() ? JSON.parse(req.postData()) : {};
       if(path==='/api/commerce/connections'){
-        if(method==='GET')return send({connections:[...linked.values()],available:vendors})
+        if(method==='GET')return send({connections:[...linked.values()],available:vendors,fields:[{id:regionField,field_name:'Sales region'}]})
         const provider=data.provider, row=linked.get(provider)
         if(data.action==='connect')linked.set(provider,{provider,id:provider,destination:data.destination||'',pairs:[]})
-        if(data.action==='rule'){row.field_map=data.mapping;row.auto_domain=data.domain;return send({ok:true})}
+        if(data.action==='createAll'||data.action==='syncAll'){
+          assert.equal(data.confirm,provider)
+          if(data.action==='createAll')assert.equal(data.domain,'example.invalid')
+          row.batch={id:'run',operation:data.action,domain:data.domain,state:data.action==='createAll'?'Running':'Queued',scanned:1250,queued:1201}
+        }
+        if(data.action==='stopBatch'){assert.equal(data.batch,'run');row.batch.state='Stopped'}
+        if(data.action==='rule'){assert.equal(data.custom[regionField],regionTargets[provider]);row.custom_map=data.custom;row.field_map=data.mapping;row.auto_domain=data.domain;return send({ok:true})}
         if(data.action==='create'){assert.deepEqual(data.ids,['buyer']);row.pairs=[{id:'batch',remote_id:'123',contact_id:'buyer',field_map:row.field_map,status:'Created'}];return send({queued:1})}
         if(data.action==='bulk'){assert.deepEqual(data.ids,['batch']);return send({queued:1})}
         if(data.action==='link')row.pairs=[{id:'link',contact_id:data.contact,remote_id:data.remote||data.contact,status:'Matched'}]
         if(data.action==='sync')row.pairs[0].status=({Matched:'Import',Import:'Export',Export:'Conflict'})[row.pairs[0].status]
+        if(data.action==='remap'){row.pairs[0].custom_map=row.custom_map}
         if(data.action==='unlink')row.pairs=[]
         if(data.action==='disconnect')linked.delete(provider)
         return send({ok:true})
@@ -310,7 +319,7 @@ const flows = [],
       return send({});
     });
     const p = await ctx.newPage();
-    p.setDefaultTimeout(showCommerce?12000:4500);
+    p.setDefaultTimeout(12000);
     if(showCommerce)await p.addInitScript(()=>{
       document.addEventListener('DOMContentLoaded',()=>{
         const badge=document.createElement('div')
@@ -339,6 +348,7 @@ const flows = [],
       );
     const exercise = async (name, fn) => {
       if(showCommerce&&!name.startsWith("commerce "))return;
+      if(!showCommerce&&process.env.ATIRA_ALERTS_ONLY==='1'&&!/^(incoming, failed send|private notifications)/.test(name))return;
       try {
         await fn();
         console.log('PASS', name);
@@ -452,9 +462,19 @@ const flows = [],
         assert.equal(await page.getByText('Create account').getAttribute('href'),'/signup?invite=sample%2Bcode');
       } finally { await guest.close(); }
     });
+    // An alert is emitted only after the dashboard establishes a baseline.
+    // Wait for a completed message poll instead of assuming hydration speed.
+    const alertPoll = async () => {
+      const response=await p.waitForResponse(res=>{
+        const u=new URL(res.url());
+        return u.pathname==='/api/db/messages'&&u.searchParams.get('select')?.includes('content_text')&&res.ok()
+      },{timeout:30000});
+      await response.finished();
+    };
     await exercise('incoming, failed send and assignment alerts', async () => {
       await go('/settings');
       await p.bringToFront();
+      await alertPoll();
       const conversation_id = randomUUID();
       const message = {id:randomUUID(), conversation_id, sender_type:'customer', content_type:'text', content_text:'Synthetic incoming alert', created_at:new Date().toISOString()};
       (db.messages ??= []).push(message);
@@ -462,13 +482,14 @@ const flows = [],
       await toast(message.content_text);
       const outbound = {...message,id:randomUUID(),sender_type:'agent',status:'sent'};
       db.messages.push(outbound);
-      await p.waitForTimeout(6000);
+      await alertPoll();
       outbound.status='failed';
       (db.notifications ??= []).push({id:randomUUID(),user_id:id,account_id,conversation_id,title:'Synthetic assignment',type:'conversation_assigned',created_at:new Date().toISOString()});
       await Promise.all([toast('Message delivery failed'),toast('Synthetic assignment')]);
       await ctx.grantPermissions(['notifications'],{origin:base});
       await p.evaluate(()=>localStorage.setItem('wacrm:browser-notifications','1'));
       await go('/settings');
+      await alertPoll();
       await p.evaluate(()=>Object.defineProperty(document,'hasFocus',{value:()=>false}));
       db.messages.push({...message,id:randomUUID(),created_at:new Date().toISOString()});
       await p.waitForFunction(async () => {
@@ -480,6 +501,8 @@ const flows = [],
       db.messages=[]; db.notifications=[];
     });
     await exercise('private notifications and quiet hours survive reload', async () => {
+      await ctx.grantPermissions(['notifications'],{origin:base});
+      await p.evaluate(()=>localStorage.setItem('wacrm:browser-notifications','1'));
       await go('/settings?tab=profile');
       const toggle = name => p.getByRole('switch',{name});
       await toggle('Hide names and previews').click();
@@ -552,17 +575,39 @@ const flows = [],
         await click('Connect '+vendor)
         await p.getByText('Automatic creation & field mapping',{exact:true}).click()
         await p.getByLabel('Field mapping for new links').selectOption('alternate')
+        await p.getByLabel('Map Sales region').fill(regionTargets[vendor])
         await p.getByLabel('Automatic creation domain').fill('example.invalid')
         p.once('dialog',d=>d.accept())
         await click('Save sync rules')
         await p.getByText('Sync rules saved.').waitFor()
         await p.getByText('Bulk contact sync',{exact:true}).click()
+        await click('Queue contact creation')
+        await p.getByText(/Enter a domain or explicitly/).waitFor()
+        await p.getByLabel('Batch email domain').fill('example.invalid')
+        p.once('dialog',d=>d.accept())
+        await click('Queue contact creation')
+        await button('Stop scanning').waitFor()
+        assert(await button('Queue contact creation').isDisabled())
+        if(process.env.ATIRA_CONNECTOR_PREVIEW){
+          await p.addStyleTag({content:'nextjs-portal{display:none!important}'})
+          const panel=p.locator('section').filter({has:p.getByRole('heading',{name:'Two-way contact sync'})}).last()
+          await p.setViewportSize({width:1380,height:1700})
+          await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+          await panel.screenshot({path:process.env.ATIRA_CONNECTOR_PREVIEW+'/'+vendor.replaceAll(' ','-')+'.png',animations:'disabled'})
+          await p.setViewportSize({width:1380,height:900})
+        }
+        p.once('dialog',d=>d.accept())
+        await click('Stop scanning')
+        await p.getByText(/Create contacts · Stopped/).waitFor()
         await p.getByRole('checkbox',{name:/Test Buyer/}).check()
         p.once('dialog',d=>d.accept())
         await click('Create selected contacts')
         await p.getByText('Created',{exact:true}).first().waitFor()
         p.once('dialog',d=>d.accept())
-        await click('Sync visible links (up to 50)')
+        await click('Queue all links')
+        await p.getByText(/Sync all links · Queued/).waitFor()
+        p.once('dialog',d=>d.accept())
+        await click('Sync visible links')
         await p.getByText(/Queued 1 contacts/).waitFor()
         await click('Unlink')
         await button('Unlink').waitFor({state:'hidden'})
@@ -570,6 +615,9 @@ const flows = [],
         if(vendor!=='Google Sheets')await p.getByLabel('External contact ID').fill(vendor==='Salesforce'?'003000000000123':'1234')
         await click('Link and sync')
         await p.getByText('Matched',{exact:true}).waitFor()
+        p.once('dialog',d=>d.accept())
+        await click('Apply custom fields')
+        await p.getByText('Sales region → '+regionTargets[vendor],{exact:true}).waitFor()
         for(const action of ['Import','Export','Conflict']){
           await click('Sync now')
           await p.getByText(action,{exact:true}).first().waitFor()
