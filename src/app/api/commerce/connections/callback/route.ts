@@ -1,3 +1,4 @@
+import { record } from '@/lib/commerce/records';
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireRole } from '@/lib/auth/account';
 import { requireUsableSubscription } from '@/lib/billing/server';
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
       .eq('owner_id', ctx.userId)
       .eq('digest', hash(state + ':' + verifier))
       .gt('expires_at', new Date().toISOString())
-      .select('provider,destination')
+      .select('provider,destination,renew_id')
       .maybeSingle();
     if (!data) return finish('failed');
     await requireUsableSubscription(ctx);
@@ -39,8 +40,34 @@ export async function GET(req: NextRequest) {
       code,
       verifier,
     });
+    if (data.renew_id) {
+      if (data.provider !== 'Zoho') return finish('failed');
+      // A previously linked Zoho contact must be readable in the new grant.
+      const proof = await db
+        .from('connector_pairs')
+        .select('remote_id')
+        .eq('connection_id', data.renew_id)
+        .not('remote_id', 'like', 'pending:%')
+        .limit(1)
+        .maybeSingle();
+      if (!proof.data) return finish('failed');
+      await record('Zoho', data.destination, proof.data.remote_id, tokens);
+      const saved = await db
+        .from('connector_accounts')
+        .update({ credentials: encrypt(JSON.stringify(tokens)) })
+        .eq('id', data.renew_id)
+        .eq('provider', 'Zoho')
+        .eq('destination', data.destination)
+        .eq('owner_id', ctx.userId)
+        .eq('account_id', ctx.accountId)
+        .lt('locked_until', new Date().toISOString())
+        .select('id')
+        .single();
+      return finish(saved.data ? 'connected' : 'failed', data.provider);
+    }
     const { error } = await db.from('connector_accounts').insert({
-      ...data,
+      provider: data.provider,
+      destination: data.destination,
       account_id: ctx.accountId,
       owner_id: ctx.userId,
       credentials: encrypt(JSON.stringify(tokens)),

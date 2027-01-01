@@ -39,7 +39,7 @@ function settings(p: Target, d: string) {
     Zoho: [
       z + 'auth',
       z + 'token',
-      'ZohoCRM.modules.contacts.READ,ZohoCRM.modules.contacts.UPDATE',
+      'ZohoCRM.modules.contacts.READ,ZohoCRM.modules.contacts.UPDATE,ZohoCRM.modules.contacts.CREATE,ZohoSearch.securesearch.READ',
     ],
     'Google Sheets': [
       'https://accounts.google.com/o/oauth2/v2/auth',

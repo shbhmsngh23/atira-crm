@@ -33,7 +33,13 @@ export function validId(p: Target, id: string) {
       ? /^[a-f0-9-]{36}$/.test(id)
       : /^[1-9]\d{0,24}$/.test(id);
 }
-export async function record(p: Target, d: string, id: string, t: Tokens) {
+export async function record(
+  p: Target,
+  d: string,
+  id: string,
+  t: Tokens,
+  map: Mapping = 'standard'
+) {
   destination(p, d);
   if (!validId(p, id)) throw Error();
   const google = p === 'Google Sheets',
@@ -77,7 +83,10 @@ export async function record(p: Target, d: string, id: string, t: Tokens) {
   const first = hub ? data.firstname : zoho ? data.First_Name : data.FirstName;
   const last = hub ? data.lastname : zoho ? data.Last_Name : data.LastName;
   const value = google
-    ? person(rows[row][1], rows[row][2])
+    ? person(
+        rows[row][map === 'alternate' ? 2 : 1],
+        rows[row][map === 'alternate' ? 1 : 2]
+      )
     : person(
         [first, last].filter(Boolean).join(' '),
         hub ? data.email : data.Email
@@ -85,37 +94,133 @@ export async function record(p: Target, d: string, id: string, t: Tokens) {
   return {
     value,
     async write(v: Person) {
-      const parts = v.name.split(' '),
-        last = parts.pop()!,
-        first = parts.join(' ');
+      const fields = mapped(p, v, map);
       if (google) {
         const check = await request('A' + (row + 1) + ':C' + (row + 1));
         if (JSON.stringify(check.values?.[0]) !== JSON.stringify(rows[row]))
           throw Error();
         const saved = await request(
           'B' + (row + 1) + ':C' + (row + 1) + '?valueInputOption=RAW',
-          { values: [[v.name, v.email]] }
+          { values: [fields] }
         );
         if (saved.updatedRows !== 1) throw Error();
       } else if (zoho) {
-        const saved = await request('', {
-          data: [{ First_Name: first, Last_Name: last, Email: v.email }],
-          trigger: [],
-        });
+        const saved = await request('', fields);
         if (saved.data?.[0]?.code !== 'SUCCESS') throw Error();
-      } else
-        await request(
-          '',
-          hub
-            ? {
-                properties: {
-                  firstname: first,
-                  lastname: last,
-                  email: v.email,
-                },
-              }
-            : { FirstName: first, LastName: last, Email: v.email }
-        );
+      } else await request('', fields);
     },
   };
+}
+
+export type Mapping = 'standard' | 'alternate';
+export function mapped(p: Target, v: Person, map: Mapping) {
+  if (p === 'Google Sheets')
+    return map === 'alternate' ? [v.email, v.name] : [v.name, v.email];
+  const parts = map === 'alternate' ? [v.name] : v.name.split(' ');
+  const last = parts.pop()!,
+    first = parts.join(' ');
+  if (p === 'HubSpot')
+    return { properties: { firstname: first, lastname: last, email: v.email } };
+  if (p === 'Zoho')
+    return {
+      data: [{ First_Name: first || null, Last_Name: last, Email: v.email }],
+      trigger: [],
+    };
+  return { FirstName: first || null, LastName: last, Email: v.email };
+}
+
+// Never infer identity from an email match. The owner must explicitly link an existing record.
+export async function createRemote(
+  p: Target,
+  d: string,
+  id: string,
+  t: Tokens,
+  v: Person,
+  map: Mapping,
+  reserve: () => Promise<void>
+) {
+  destination(p, d);
+  if (
+    !validId('Google Sheets', id) ||
+    !/^[a-z0-9._+%-]+@[a-z0-9.-]+$/.test(v.email)
+  )
+    throw Error();
+  const sheet = p === 'Google Sheets',
+    zoho = p === 'Zoho',
+    hub = p === 'HubSpot';
+  const root = sheet
+    ? 'https://sheets.googleapis.com/v4/spreadsheets/' + d + '/values/Atira!A:C'
+    : hub
+      ? 'https://api.hubapi.com/crm/v3/objects/contacts'
+      : zoho
+        ? 'https://www.zohoapis.' + d + '/crm/v8/Contacts'
+        : instance(t.instance) + '/services/data/v63.0';
+  const call = (suffix: string, body?: unknown) =>
+    fetch(root + suffix, {
+      headers: {
+        Authorization: (zoho ? 'Zoho-oauthtoken ' : 'Bearer ') + t.access,
+        'Content-Type': 'application/json',
+      },
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+      method: body ? 'POST' : 'GET',
+      body: JSON.stringify(body),
+    });
+  const email = encodeURIComponent(v.email);
+  const found = await call(
+    sheet
+      ? ''
+      : hub
+        ? '/' + email + '?idProperty=email'
+        : zoho
+          ? '/search?email=' + email
+          : '/query?q=' +
+            encodeURIComponent(
+              "SELECT Id FROM Contact WHERE Email = '" + v.email + "' LIMIT 1"
+            )
+  );
+  if (sheet) {
+    if (!found.ok) throw Error();
+    const rows = (await found.json()).values ?? [];
+    if (
+      !Array.isArray(rows) ||
+      rows.some(
+        (row: unknown[]) =>
+          row[0] === id ||
+          row
+            .slice(1, 3)
+            .some((x) => String(x).trim().toLowerCase() === v.email)
+      )
+    )
+      throw Error();
+  } else if (
+    hub
+      ? found.status !== 404
+      : zoho
+        ? found.status !== 204
+        : !found.ok || (await found.json()).totalSize !== 0
+  )
+    throw Error();
+  const fields = mapped(p, v, map);
+  await reserve();
+  const result = await call(
+    sheet
+      ? ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS'
+      : hub || zoho
+        ? ''
+        : '/sobjects/Contact',
+    sheet ? { values: [[id, ...(fields as string[])]] } : fields
+  );
+  if (!result.ok) throw Error();
+  const saved = await result.json();
+  const remote = sheet
+    ? saved.updates?.updatedRows === 1 && id
+    : zoho
+      ? saved.data?.[0]?.code === 'SUCCESS' && saved.data[0].details?.id
+      : hub || saved.success === true
+        ? saved.id
+        : null;
+  if (typeof remote !== 'string' || !validId(p, remote)) throw Error();
+  return remote;
 }

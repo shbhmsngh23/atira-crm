@@ -87,6 +87,9 @@ const flows = [],
         if(method==='GET')return send({connections:[...linked.values()],available:vendors})
         const provider=data.provider, row=linked.get(provider)
         if(data.action==='connect')linked.set(provider,{provider,id:provider,destination:data.destination||'',pairs:[]})
+        if(data.action==='rule'){row.field_map=data.mapping;row.auto_domain=data.domain;return send({ok:true})}
+        if(data.action==='create'){assert.deepEqual(data.ids,['buyer']);row.pairs=[{id:'batch',remote_id:'123',contact_id:'buyer',field_map:row.field_map,status:'Created'}];return send({queued:1})}
+        if(data.action==='bulk'){assert.deepEqual(data.ids,['batch']);return send({queued:1})}
         if(data.action==='link')row.pairs=[{id:'link',contact_id:data.contact,remote_id:data.remote||data.contact,status:'Matched'}]
         if(data.action==='sync')row.pairs[0].status=({Matched:'Import',Import:'Export',Export:'Conflict'})[row.pairs[0].status]
         if(data.action==='unlink')row.pairs=[]
@@ -547,6 +550,22 @@ const flows = [],
         await click(vendor)
         if(vendor==='Google Sheets')await p.getByLabel('Spreadsheet ID').fill('test-spreadsheet-12345')
         await click('Connect '+vendor)
+        await p.getByText('Automatic creation & field mapping',{exact:true}).click()
+        await p.getByLabel('Field mapping for new links').selectOption('alternate')
+        await p.getByLabel('Automatic creation domain').fill('example.invalid')
+        p.once('dialog',d=>d.accept())
+        await click('Save sync rules')
+        await p.getByText('Sync rules saved.').waitFor()
+        await p.getByText('Bulk contact sync',{exact:true}).click()
+        await p.getByRole('checkbox',{name:/Test Buyer/}).check()
+        p.once('dialog',d=>d.accept())
+        await click('Create selected contacts')
+        await p.getByText('Created',{exact:true}).first().waitFor()
+        p.once('dialog',d=>d.accept())
+        await click('Sync visible links (up to 50)')
+        await p.getByText(/Queued 1 contacts/).waitFor()
+        await click('Unlink')
+        await button('Unlink').waitFor({state:'hidden'})
         await p.getByLabel('Atira sync contact').selectOption('buyer')
         if(vendor!=='Google Sheets')await p.getByLabel('External contact ID').fill(vendor==='Salesforce'?'003000000000123':'1234')
         await click('Link and sync')

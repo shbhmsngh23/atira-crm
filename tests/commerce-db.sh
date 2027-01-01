@@ -64,3 +64,18 @@ lease(){ sql -c "set role service_role; update connector_accounts set locked_unt
 sql -c "set role service_role; delete from connector_accounts"
 [[ $(sql -c 'select count(*) from connector_pairs') == 0 ]]
 echo 'PASS private credentials, single-use state, workspace isolation, refresh lock and unlink cascade'
+
+sql -c 'alter table contacts add column account_id uuid, add column name text, add column email text'
+for i in 1 2; do sql <supabase/migrations/067_connector_creation.sql; done
+sql <<'SQL'
+insert into connector_accounts(id,account_id,owner_id,provider,destination,credentials,auto_domain,field_map)
+values(md5('a')::uuid,md5('a')::uuid,md5('owner')::uuid,'HubSpot','','cipher','example.invalid','alternate');
+insert into contacts values
+(md5('yes')::uuid,md5('a')::uuid,'QA','test@EXAMPLE.invalid'),
+(md5('other')::uuid,md5('b')::uuid,'QA','test@example.invalid'),
+(md5('sub')::uuid,md5('a')::uuid,'QA','test@sub.example.invalid'),
+(md5('blank')::uuid,md5('a')::uuid,null,'test@example.invalid');
+SQL
+[[ $(sql -c "select count(*) from connector_pairs") == 1 ]]
+[[ $(sql -c "select field_map from connector_pairs where automatic and contact_id=md5('yes')::uuid") == alternate ]]
+echo 'PASS opt-in domain, mapping, account boundary and migration replay'

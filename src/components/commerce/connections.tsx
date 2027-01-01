@@ -8,6 +8,7 @@ type Pair = {
   contact_id: string;
   remote_id: string;
   status: string;
+  field_map?: string;
   checked_at: string | null;
 };
 type State = {
@@ -17,6 +18,8 @@ type State = {
     provider: Target;
     destination: string;
     pairs: Pair[];
+    field_map?: string;
+    auto_domain?: string;
   }[];
 };
 const url = '/api/commerce/connections';
@@ -96,6 +99,9 @@ export function Connections({
         say(data.error || 'Request failed.');
         return;
       }
+      if (data.queued !== undefined)
+        say('Queued ' + data.queued + ' contacts. Refresh links for progress.');
+      if (action === 'rule') say('Sync rules saved.');
       if (data.url) {
         location.assign(data.url);
         return;
@@ -198,6 +204,125 @@ export function Connections({
                   Disconnect
                 </Button>
               </div>
+              <details className="rounded-lg border p-3">
+                <summary className="cursor-pointer font-medium">
+                  Automatic creation & field mapping
+                </summary>
+                <form
+                  key={JSON.stringify([c.field_map, c.auto_domain])}
+                  className="mt-3 grid gap-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const fields = Object.fromEntries(
+                      new FormData(e.currentTarget)
+                    );
+                    if (
+                      !fields.domain ||
+                      confirm(
+                        'Automatically send future contacts at ' +
+                          fields.domain +
+                          ' to ' +
+                          provider +
+                          '? This shares names and email addresses.'
+                      )
+                    )
+                      void run('rule', fields);
+                  }}
+                >
+                  <label>
+                    Field mapping for new links
+                    <select
+                      className={field + ' block'}
+                      name="mapping"
+                      defaultValue={c.field_map || 'standard'}
+                    >
+                      <option value="standard">
+                        {sheets
+                          ? 'A ID · B name · C email'
+                          : 'Split name → first and last · Email → email'}
+                      </option>
+                      <option value="alternate">
+                        {sheets
+                          ? 'A ID · B email · C name'
+                          : 'Full name → last name · Email → email'}
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    Automatic creation domain
+                    <input
+                      className={field + ' block'}
+                      name="domain"
+                      placeholder="example.com"
+                      defaultValue={c.auto_domain || ''}
+                    />
+                  </label>
+                  <p>
+                    Only new Atira contacts with a name and this exact email
+                    domain are queued. Leave blank to disable. Existing links
+                    keep their mapping and continue syncing.
+                  </p>
+                  <div>
+                    <Button type="submit">Save sync rules</Button>
+                  </div>
+                </form>
+                {provider === 'Zoho' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void run('renew')}
+                  >
+                    Renew Zoho access for creation
+                  </Button>
+                )}
+              </details>
+              <details className="rounded-lg border p-3">
+                <summary className="cursor-pointer font-medium">
+                  Bulk contact sync
+                </summary>
+                <form
+                  className="mt-3 grid gap-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const ids = new FormData(e.currentTarget).getAll(
+                      'contacts'
+                    );
+                    if (
+                      ids.length &&
+                      ids.length <= 50 &&
+                      confirm(
+                        'Queue ' +
+                          ids.length +
+                          ' new contacts in ' +
+                          provider +
+                          '? Names and emails will be shared. Existing matches require review.'
+                      )
+                    )
+                      void run('create', { ids });
+                  }}
+                >
+                  <p>
+                    Select up to 50 unlinked contacts from the latest 200 with
+                    email. Check consent before sharing. The scheduler processes
+                    queued contacts in the background.
+                  </p>
+                  <div className="max-h-44 overflow-auto">
+                    {options?.contacts
+                      .filter(
+                        (o) => !c.pairs.some((p) => p.contact_id === o.id)
+                      )
+                      .map((o) => (
+                        <label key={o.id} className="block py-1">
+                          <input type="checkbox" name="contacts" value={o.id} />{' '}
+                          {o.name} · {o.email}
+                        </label>
+                      ))}
+                  </div>
+                  <div>
+                    <Button type="submit">Create selected contacts</Button>
+                  </div>
+                </form>
+              </details>
               <form
                 className="flex flex-wrap items-center gap-2"
                 onSubmit={(e) => {
@@ -222,7 +347,12 @@ export function Connections({
                   ))}
                 </select>
                 {sheets ? (
-                  <span>Atira tab · A contact ID, B name, C email</span>
+                  <span>
+                    Atira tab · A contact ID,{' '}
+                    {c.field_map === 'alternate'
+                      ? 'B email, C name'
+                      : 'B name, C email'}
+                  </span>
                 ) : (
                   <input
                     required
@@ -263,6 +393,32 @@ export function Connections({
                   >
                     Refresh links
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      !visible?.some((p) => !p.remote_id.startsWith('pending:'))
+                    }
+                    onClick={() => {
+                      const ids = visible
+                        ?.filter((p) => !p.remote_id.startsWith('pending:'))
+                        .slice(0, 50)
+                        .map((p) => p.id);
+                      if (
+                        ids?.length &&
+                        confirm(
+                          'Queue two-way sync of ' +
+                            ids.length +
+                            ' visible links in ' +
+                            provider +
+                            '?'
+                        )
+                      )
+                        void run('bulk', { ids });
+                    }}
+                  >
+                    Sync visible links (up to 50)
+                  </Button>
                 </div>
               )}
               {visible?.map((p) => (
@@ -274,7 +430,18 @@ export function Connections({
                     <strong>
                       {contacts.get(p.contact_id)?.name || p.contact_id}
                     </strong>{' '}
-                    · {p.remote_id}
+                    ·{' '}
+                    {p.remote_id.startsWith('pending:')
+                      ? 'Awaiting provider ID'
+                      : p.remote_id}{' '}
+                    {p.field_map === 'alternate' ? '· Alternate mapping' : ''}
+                    {p.status === 'Review creation' && (
+                      <p>
+                        Check provider access and look for an existing email
+                        match. Unlink this request before manually linking an
+                        existing record or retrying.
+                      </p>
+                    )}
                     <p>
                       {p.status}{' '}
                       {p.checked_at &&
@@ -289,6 +456,10 @@ export function Connections({
                   </div>
                   <Button
                     type="button"
+                    disabled={
+                      p.remote_id.startsWith('pending:') &&
+                      p.status !== 'Queued'
+                    }
                     onClick={() => run('sync', { pair: p.id })}
                   >
                     Sync now
