@@ -134,3 +134,50 @@ it('accepts Salesforce Developer Edition instances', () => {
   const url = 'https://orgfarm-test-dev-ed.develop.my.salesforce.com';
   expect(instance(url)).toBe(url);
 });
+
+it('keeps HubSpot authorization aligned with the deployed project', async () => {
+  const { default: manifest } =
+    await import('../../../integrations/hubspot/src/app/app-hsmeta.json');
+  vi.stubEnv('APP_URL', 'https://chat.atiralabs.com');
+  const url = new URL(authorize('HubSpot', '', 'state', 'nonce'));
+  expect(manifest.config.auth.redirectUrls).toEqual([
+    url.searchParams.get('redirect_uri'),
+  ]);
+  expect(manifest.config.auth.requiredScopes.slice().sort()).toEqual(
+    url.searchParams.get('scope')!.split(' ').sort()
+  );
+});
+
+it('keeps the Salesforce Developer Edition endpoint when the refresh response omits it', async () => {
+  const host = 'https://qa-dev-ed.develop.my.salesforce.com';
+  const requests = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        access_token: 'first',
+        refresh_token: 'r1',
+        instance_url: host,
+      })
+    )
+    .mockResolvedValueOnce(
+      Response.json({ access_token: 'second', refresh_token: 'r2' })
+    )
+    .mockResolvedValueOnce(
+      Response.json({ FirstName: 'Alex', LastName: 'Test', Email: base.email })
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', requests);
+  const auth = await exchange('Salesforce', '', {
+    code: 'test',
+    verifier: 'challenge',
+  });
+  expect(requests.mock.calls[0][1].body.get('code_verifier')).toBe('challenge');
+  const renewed = await exchange('Salesforce', '', auth);
+  expect(renewed.refresh).toBe('r2');
+  const contact = await record('Salesforce', '', '003000000000123', renewed);
+  await contact.write(next);
+  for (const [url, opts] of requests.mock.calls.slice(2)) {
+    expect(new URL(url).origin).toBe(host);
+    expect(opts.headers.Authorization).toBe('Bearer second');
+  }
+});
