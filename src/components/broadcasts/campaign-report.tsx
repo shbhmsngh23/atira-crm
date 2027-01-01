@@ -1,4 +1,5 @@
 'use client';
+import { Insights } from './insights';
 import { useMemo, useState } from 'react';
 import { campaignReport, campaignCsv } from '@/lib/dashboard/campaign-report';
 import type { Broadcast } from '@/types';
@@ -12,13 +13,13 @@ export function CampaignReport({ rows }: { rows: Broadcast[] }) {
     () => campaignReport(rows, from, to, template),
     [rows, from, to, template]
   );
-  function download() {
+  function download(csv: string, file: string) {
     const a = document.createElement('a');
     const url = URL.createObjectURL(
-      new Blob([campaignCsv(matched)], { type: 'text/csv;charset=utf-8' })
+      new Blob([csv], { type: 'text/csv;charset=utf-8' })
     );
     a.href = url;
-    a.download = 'atira-campaigns.csv';
+    a.download = file;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -67,7 +68,7 @@ export function CampaignReport({ rows }: { rows: Broadcast[] }) {
         <Button
           variant="outline"
           size="sm"
-          onClick={download}
+          onClick={() => download(campaignCsv(matched), 'atira-campaigns.csv')}
           disabled={!matched.length}
         >
           Export campaigns
@@ -91,7 +92,7 @@ export function CampaignReport({ rows }: { rows: Broadcast[] }) {
               <div key={label} className="bg-muted/50 rounded-lg p-3">
                 <p className="text-muted-foreground text-xs">{label}</p>
                 <div className="my-1 text-lg font-semibold tabular-nums">
-                  {value}{' '}
+                  {value.toLocaleString()}{' '}
                   {all.audience > 0 && label !== 'Audience' && (
                     <span className="text-muted-foreground text-xs">
                       {Math.round((value * 100) / all.audience)}%
@@ -117,6 +118,9 @@ export function CampaignReport({ rows }: { rows: Broadcast[] }) {
               </div>
             ))}
           </div>
+          <Insights
+            {...{ rows, matched, all, days, from, to, template, download }}
+          />
           <details>
             <summary className="cursor-pointer text-sm">
               Daily breakdown · {matched.length} campaigns
@@ -168,8 +172,9 @@ export function CampaignReport({ rows }: { rows: Broadcast[] }) {
       )}
       <p className="text-muted-foreground text-xs">
         Campaign creation dates in UTC. Each recipient counts once per campaign.
-        Rates use total audience. Drafts and scheduled campaigns are excluded.
-        Filters apply only to this report.
+        Summary counts use total audience. Template rates use the denominators
+        above. Drafts and scheduled campaigns are excluded. Filters apply only
+        to this report.
       </p>
     </section>
   );

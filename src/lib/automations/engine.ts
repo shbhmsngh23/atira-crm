@@ -1,3 +1,4 @@
+import { evaluateFilters, type Sample } from './filters'
 import type {
   Automation,
   AutomationLogStepResult,
@@ -75,10 +76,11 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
     // contact, verify it actually belongs to this account. A foreign or
     // forged id is refused silently — callers are fire-and-forget, and a
     // distinct error would leak whether a given contact UUID exists.
+    const sample: Sample = { message: input.context?.message_text }
     if (input.contactId) {
       const { data: owned, error: ownErr } = await db
         .from('contacts')
-        .select('id')
+        .select('id,company,email')
         .eq('id', input.contactId)
         .eq('account_id', input.accountId)
         .maybeSingle()
@@ -90,6 +92,8 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
         console.warn('[automations] contact not in account, refusing dispatch', input.contactId)
         return
       }
+      sample.company = owned.company
+      sample.email = owned.email
     }
 
     // Same argument for `context.conversation_id` (GHSA-m4fx-g6pr-hrw8).
@@ -132,8 +136,10 @@ export async function runAutomationsForTrigger(input: DispatchInput): Promise<vo
     if (!automations || automations.length === 0) return
 
     for (const automation of automations as Automation[]) {
-      if (!triggerMatches(automation, input.context)) continue
       try {
+        if (!triggerMatches(automation, input.context)) continue
+        const filters = (automation.trigger_config as Record<string, unknown> | null)?.filters
+        if (!evaluateFilters(filters, sample).pass) continue
         await executeAutomation(automation, input)
       } catch (err) {
         console.error('[automations] execute failed:', automation.id, err)

@@ -49,11 +49,12 @@ let total = 0;
 const flows = [],
   agents = [];
 (async () => {
+  const showInsights=process.env.ATIRA_SHOW_INSIGHTS==='1';
   const showCommerce=process.env.ATIRA_SHOW_COMMERCE==='1';
-  const browser = await chromium.launch({ channel:'chrome', headless: !showCommerce, slowMo:showCommerce?320:0 });
+  const browser = await chromium.launch({ channel:'chrome', headless: !(showCommerce||showInsights), slowMo:showCommerce||showInsights?320:0 });
   try {
     const ctx = await browser.newContext({
-      viewport: { width: 1380, height: 900 },
+      viewport: { width: 1380, height: showInsights?1120:900 },
     });
     await ctx.addCookies(
       ['atira_access_token', 'atira_id_token'].map((name) => ({
@@ -222,6 +223,10 @@ const flows = [],
               String(x[k]) === v.slice(3)
           )
         );
+        if (key === 'broadcast_recipients' && method === 'GET' && url.searchParams.has('limit')) {
+          const start = Number(url.searchParams.get('offset') || 0)
+          result = result.slice(start, start + Number(url.searchParams.get('limit')))
+        }
         if (method === 'POST') {
           result = [data]
             .flat()
@@ -320,7 +325,7 @@ const flows = [],
     });
     const p = await ctx.newPage();
     p.setDefaultTimeout(12000);
-    if(showCommerce)await p.addInitScript(()=>{
+    if(showCommerce||showInsights)await p.addInitScript(()=>{
       document.addEventListener('DOMContentLoaded',()=>{
         const badge=document.createElement('div')
         badge.style.cssText='position:fixed;bottom:6px;right:8px;z-index:100000;background:#152036;color:white;padding:8px 16px;border-radius:8px;font:14px system-ui;pointer-events:none'
@@ -347,12 +352,13 @@ const flows = [],
           .slice(-450)
       );
     const exercise = async (name, fn) => {
+      if(showInsights&&!name.startsWith('advanced '))return;
       if(showCommerce&&!name.startsWith("commerce "))return;
       if(!showCommerce&&process.env.ATIRA_ALERTS_ONLY==='1'&&!/^(incoming, failed send|private notifications)/.test(name))return;
       try {
         await fn();
         console.log('PASS', name);
-        if(showCommerce)await p.waitForTimeout(12000);
+        if(showCommerce||showInsights)await p.waitForTimeout(8000);
       } catch (e) {
         process.exitCode = 1;
         console.log('FAIL', name, e.message.slice(0, 550));
@@ -539,6 +545,79 @@ const flows = [],
       assert.equal(await key.inputValue(), '');
       assert.equal(await p.getByRole('switch').first().getAttribute('aria-checked'), 'true');
     });
+    const capture=async(name)=>{
+      if(!process.env.ATIRA_INSIGHT_PREVIEW)return;
+      await p.addStyleTag({content:'nextjs-portal{display:none!important}'})
+      await p.screenshot({path:process.env.ATIRA_INSIGHT_PREVIEW+'/'+name+'.png',animations:'disabled'})
+    }
+    await exercise('advanced automation groups and no-send preview',async()=>{
+      await go('/automations/new')
+      await p.getByPlaceholder('Untitled automation').fill('Pricing requests · business hours')
+      await click('Add filter')
+      await p.getByLabel('Value 1',{exact:true}).fill('pricing')
+      await click('Add filter')
+      await p.getByLabel('Filter 2',{exact:true}).selectOption('domain')
+      await p.getByLabel('Value 2',{exact:true}).fill('example.com')
+      await click('Add filter')
+      await p.getByLabel('Filter 3',{exact:true}).selectOption('hours')
+      await p.getByText('Test filters',{exact:true}).click()
+      await p.getByLabel('Sample time UTC').fill('2026-01-05T06:30')
+      await p.getByLabel('Sample message').fill('Can I get pricing for a team of ten?')
+      await p.getByText('Would stop',{exact:true}).waitFor()
+      await p.getByLabel('Filter logic').selectOption('any')
+      await p.getByText('Would continue',{exact:true}).waitFor()
+      await p.getByLabel('Filter logic').selectOption('all')
+      await p.getByLabel('Sample email').fill('sales@example.com')
+      await p.getByLabel('Sample company').fill('Sample Studio')
+      await p.getByText('Would continue',{exact:true}).waitFor()
+      await p.getByRole('region',{name:'Automation filters'}).evaluate(el=>el.scrollIntoView({block:'center'}))
+      await capture('automation')
+      await click('Save Draft')
+      await p.waitForURL('**/automations/*/edit')
+      await p.getByLabel('Value 1',{exact:true}).waitFor()
+      assert.equal(await p.getByLabel('Value 1',{exact:true}).inputValue(),'pricing')
+      const saved=db.automations.at(-1)
+      assert.equal(saved.trigger_config.filters.rules.length,3)
+      assert.equal(saved.trigger_config.filters.mode,'all')
+      assert(!JSON.stringify(saved).includes('Sample Studio'))
+      assert.equal(saved.is_active,false)
+      await p.goto('about:blank')
+      db.automations=[]
+    })
+    await exercise('advanced broadcast comparisons and template export',async()=>{
+      db.broadcasts=Array.from({length:20},(_,i)=>{
+        const date=new Date(Date.UTC(2026,10,i+1,10)).toISOString()
+        return {id:randomUUID(),account_id,name:'November • '+(i+1),template_name:['winter_preview','cart_reminder','member_offer'][i%3],template_language:i%4?'en':'hi',created_at:date,updated_at:date,status:'sent',total_recipients:1000,sent_count:980,delivered_count:910+i*3,read_count:520+(i*39)%303,replied_count:100+(i*57)%252,failed_count:20}
+      })
+      await go('/broadcasts')
+      await p.getByLabel('Campaign start date').fill('2026-11-11')
+      await p.getByLabel('Campaign end date').fill('2026-11-20')
+      await p.getByText(/Percentage-point change vs 2026-11-01/).waitFor()
+      await click('Read / delivered')
+      await p.getByText('Read ↓',{exact:true}).waitFor()
+      await p.getByRole('heading',{name:'Campaign performance'}).evaluate(el=>el.scrollIntoView({block:'start'}))
+      await capture('broadcasts')
+      const [download]=await Promise.all([p.waitForEvent('download'),click('Export templates')])
+      assert.equal(download.suggestedFilename(),'atira-templates.csv')
+      const {readFile}=await import('node:fs/promises')
+      const csv=await readFile(await download.path(),'utf8')
+      assert(csv.includes('winter_preview')&&csv.includes('Read per delivered %'))
+      await p.getByLabel('Campaign template').selectOption('cart_reminder')
+      await p.getByText(/Daily breakdown · 4 campaigns/).waitFor()
+      const campaign=db.broadcasts[0].id
+      db.broadcast_recipients=Array.from({length:1000},(_,i)=>{
+        const stamp=seconds=>new Date(Date.UTC(2026,10,1,10)+seconds*1000).toISOString()
+        return {id:randomUUID(),broadcast_id:campaign,created_at:stamp(0),contact:db.contacts[0],status:i<100?'replied':i<520?'read':i<910?'delivered':i<980?'sent':'failed',sent_at:i<980?stamp(0):null,delivered_at:i<910?stamp(1+i%15):null,read_at:i<520?stamp(90+i*11):null,replied_at:i<100?stamp(300+i*60):null}
+      })
+      await go('/broadcasts/'+campaign)
+      await p.getByText('Reply · 100 recorded',{exact:true}).waitFor()
+      await p.getByRole('region',{name:'Receipt timing'}).evaluate(el=>el.scrollIntoView({block:'center'}))
+      await capture('timing')
+      const [timing]=await Promise.all([p.waitForEvent('download'),click('Export timing')])
+      const timingCsv=await readFile(await timing.path(),'utf8')
+      assert(timingCsv.includes('Reply')&&timingCsv.includes('3270'))
+      db.broadcasts=[];db.broadcast_recipients=[]
+    })
     await exercise('broadcast delivery holds, opt-outs and retry schedule',async()=>{
       const campaign=randomUUID(), now=new Date().toISOString();
       db.broadcasts=[{id:campaign,account_id,name:'Test delivery',template_name:'test',status:'sending',created_at:now,updated_at:now,total_recipients:3,failed_count:2,sent_count:0,read_count:0,replied_count:0,delivered_count:0}];

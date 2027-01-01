@@ -593,3 +593,17 @@ describe("triggerMatches — keyword_match", () => {
     expect(on(automation({ keywords: ["hi"], match_type: "word" }), "")).toBe(false);
   });
 });
+
+it('gates actions with stored tenant fields and ignores caller-supplied company values',async()=>{
+ const filters={mode:'all',rules:[{kind:'company',value:'Atira'},{kind:'contains',value:'plan'}]};
+ h.state.owned=Object.assign({id:'c1'},{company:'Other'});
+ h.state.automations=[{...automationWithUpdateStep(),trigger_config:{filters}}];
+ h.state.steps=[updateStep()];
+ const input={accountId:ACCOUNT,triggerType:'new_message_received' as const,contactId:'c1',context:{message_text:'Plan',vars:{company:'Atira'}}};
+ await runAutomationsForTrigger(input);
+ expect(h.state.logInserts).toHaveLength(0);
+ expect(h.state.updateCalls).toHaveLength(0);
+ h.state.owned=Object.assign({id:'c1'},{company:'Atira'});
+ await runAutomationsForTrigger(input);
+ expect(h.state.updateCalls).toHaveLength(1);
+});

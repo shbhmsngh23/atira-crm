@@ -1,3 +1,4 @@
+import { invalidGroup } from './filters'
 import type { AutomationTriggerType } from '@/types'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 
@@ -162,6 +163,9 @@ export function validateTriggerForActivation(
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = []
   const cfg = (triggerConfig ?? {}) as Record<string, unknown>
+
+  const filterIssue = invalidGroup(cfg.filters)
+  if (filterIssue) issues.push({ path: 'trigger.filters', message: filterIssue })
 
   if (triggerType === 'keyword_match') {
     const k = cfg.keywords

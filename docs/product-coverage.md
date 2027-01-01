@@ -213,3 +213,11 @@ New links and batches snapshot the selected custom fields. Apply custom fields o
 Workspace batches have no fixed total record count. The latest 200 records remain available for quick selection, sent in requests of 50. For larger audiences use Queue contact creation with an exact domain or explicitly confirm all eligible contacts. Queue all links includes every page, regardless of the current search. A scan processes 250 rows per scheduler pass and resumes from the last committed ID. Stopping a scan leaves already queued work intact. Queued is not a delivery acknowledgement. The scheduler checks up to four connections and twenty pairs per connection per pass, with a time budget for starting additional work. Provider quotas, response times and database capacity still apply.
 
 Pre-release checks include an offline PostgreSQL fixture of 1,201 eligible contacts, mocked connector reads and writes, and local Chrome simulations. Test real property permissions and provider throttling in an isolated workspace before broad rollout. The release 38 provider checks only covered base mappings.
+
+### Automation filters and broadcast insights (deployment pending)
+
+Choose All or Any in the automation builder. Combine up to ten message, company, email domain or business hours checks. An overnight shift belongs to its starting weekday in the chosen time zone. Preview assumes the trigger matched and uses temporary sample values. It sends nothing. On dispatch the engine checks the workspace contact and uses the stored company and email. Invalid filters block execution. Existing triggers without filters retain their behavior.
+
+Compare a UTC date range with the preceding period of equal length. Template results group by language and use combined counts for rates. The activity chart shows up to 30 active days. Open a broadcast for delivery, read and reply times measured from send. Each metric excludes missing, invalid or negative intervals independently. Timing exports use seconds. A missing receipt does not count as a zero-second response.
+
+Run npm test and npm run typecheck. With the local development server running, use ATIRA_SHOW_INSIGHTS=1 npm run test:ui for the focused Chrome walkthrough with simulated data. Live channel delivery and provider timestamp quality require separate checks.

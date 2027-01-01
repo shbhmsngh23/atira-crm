@@ -1,5 +1,6 @@
 "use client"
 
+import { FilterCard } from "./filter-card"
 import {
   createContext,
   useContext,
@@ -767,6 +768,13 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
               onTypeChange={(tVal) => patchTop("trigger_type", tVal)}
               onConfigChange={(c) => patchTop("trigger_config", c)}
               t={t}
+            />
+            <FilterCard
+              raw={state.trigger_config.filters}
+              change={(filters) => setState((s) => ({
+                ...s,
+                trigger_config: { ...s.trigger_config, filters },
+              }))}
             />
             <StepList
               steps={state.steps}

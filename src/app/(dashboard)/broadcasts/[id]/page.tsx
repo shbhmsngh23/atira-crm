@@ -1,5 +1,6 @@
 'use client';
 
+import {duration,receiptTimes} from '@/lib/dashboard/receipt-times';
 import {failureReasons,collectPages,inSegment,segmentLabels} from '@/lib/campaign-segments';
 import { useRef,useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -227,6 +228,7 @@ export default function BroadcastDetailPage() {
     return () => clearInterval(timer);
   }, [isSending, fetchData]);
 
+  const timing=useMemo(()=>receiptTimes(recipients),[recipients])
   const reasons=useMemo(()=>failureReasons(recipients),[recipients])
   const filteredRecipients = useMemo(()=>{
     const term=query.trim().toLowerCase()
@@ -582,6 +584,22 @@ export default function BroadcastDetailPage() {
       </div>
 
       <FunnelChart steps={funnelSteps} />
+      <section aria-label="Receipt timing" className="rounded-xl border bg-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Time from send</h2>
+          <Button type="button" variant="outline" size="sm" disabled={!timing.some(r=>r.n)}
+            onClick={()=>downloadBlob('receipt-times-'+broadcastId+'.csv',toCsv([['Event','Recorded','Median seconds','90th percentile seconds','Within 1 hour'],...timing.map(r=>[r.label,String(r.n),String(r.median??''),String(r.p90??''),String(r.withinHour)])]))}>Export timing</Button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {timing.map(r=><div key={r.label} className="space-y-1 rounded-lg bg-muted/40 p-3">
+            <p className="text-xs text-muted-foreground">{r.label} · {r.n.toLocaleString()} recorded</p>
+            <p className="text-lg font-medium tabular-nums">{duration(r.median)} <span className="text-xs text-muted-foreground">median</span></p>
+            {r.n>0&&<p className="text-xs tabular-nums">90th percentile · {duration(r.p90)}<br/>{r.withinHour.toLocaleString()} within 1 hour</p>}
+          </div>)}
+        </div>
+        <p className="text-xs text-muted-foreground">Whole campaign. Only recipients with a valid send time and a recorded event are counted for that event.</p>
+      </section>
+
       {reasons.length>0&&<details className="rounded-xl border bg-card p-4 text-sm">
         <summary className="cursor-pointer font-medium">Delivery failure reasons</summary>
         <div className="my-3 max-h-56 overflow-auto">{reasons.map(([reason,count])=><div key={reason} className="flex justify-between gap-4 border-b py-2"><span className="break-all">{reason}</span><strong>{count}</strong></div>)}</div>
