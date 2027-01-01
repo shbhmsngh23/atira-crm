@@ -101,3 +101,79 @@ it.each(['Import', 'Export', 'Conflict', 'Paused'])(
     );
   }
 );
+
+it.each([
+  'created',
+  'disabled',
+  'changed domain',
+  'lost response',
+  'lost claim',
+])('guards automatic creation when %s', async (mode) => {
+  const id = '00000000-0000-0000-0000-000000000040';
+  const link = {
+    contact_id: id,
+    status: 'Queued',
+    automatic: true,
+    field_map: 'alternate',
+    remote_id: 'pending:' + id,
+  };
+  const c = {
+    id: 'account',
+    owner_id: 'owner',
+    account_id: 'tenant',
+    provider: 'HubSpot',
+    destination: '',
+    auto_domain: mode === 'disabled' ? null : 'example.invalid',
+    credentials: encrypt(
+      JSON.stringify({ access: 'dummy', expires: Date.now() + 120000 })
+    ),
+  };
+  const db = new PostgrestClient('https://db.invalid', {
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      const row = (x: object) =>
+        Response.json(
+          new Headers(init?.headers).get('accept')?.includes('vnd.pgrst.object')
+            ? x
+            : [x]
+        );
+      switch (url.pathname) {
+        case '/connector_accounts':
+          return row(c);
+        case '/profiles':
+          return row({ user_id: 'owner' });
+        case '/connector_pairs':
+          if (body.status === 'Creating' && mode === 'lost claim')
+            return Response.json(null, { status: 409 });
+          Object.assign(link, body);
+          return row(link);
+        case '/contacts':
+          return row({
+            name: 'Test QA',
+            email:
+              mode === 'changed domain'
+                ? 'a@other.invalid'
+                : 'a@example.invalid',
+          });
+        default:
+          throw Error('unexpected table');
+      }
+    },
+  }) as unknown as SupabaseClient;
+  const api = vi.fn(async (_url: string, init: RequestInit) => {
+    if (init.method === 'GET') return new Response(null, { status: 404 });
+    if (mode === 'lost response') throw Error('timeout');
+    return Response.json({ id: '401' });
+  });
+  vi.stubGlobal('fetch', api);
+  await runPair(db, c.id, 'pair');
+  expect(link.status).toBe(mode === 'created' ? 'Created' : 'Review creation');
+  if (mode === 'created') expect(link.remote_id).toBe('401');
+  else await runPair(db, c.id, 'pair');
+  if (mode === 'disabled' || mode === 'changed domain')
+    expect(api).not.toHaveBeenCalled();
+  expect(
+    api.mock.calls.filter(([, init]) => init.method === 'POST')
+  ).toHaveLength(['created', 'lost response'].includes(mode) ? 1 : 0);
+});
