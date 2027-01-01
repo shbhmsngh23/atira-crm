@@ -99,7 +99,9 @@ it('binds a real connect and callback to one workspace, browser and owner', asyn
   auth.userId = 'other';
   expect(await result(cookie)).toContain('failed');
   auth.userId = 'owner';
-  expect(await result(cookie)).toContain('connected');
+  expect(await result(cookie)).toContain(
+    'connector=connected&provider=HubSpot'
+  );
   expect(await result(cookie)).toContain('failed');
   expect(exchange).toHaveBeenCalledTimes(1);
   expect(saved).not.toContain('refresh');

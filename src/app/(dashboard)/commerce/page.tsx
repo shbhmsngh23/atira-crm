@@ -41,7 +41,7 @@ export default function Commerce() {
   const [due, setDue] = useState(false);
   const [callback, setCallback] = useState('');
   const manager = accountRole === 'owner' || accountRole === 'admin';
-  const options = useTools(manager, accountId);
+  const { options, refreshContacts } = useTools(manager, accountId);
   const load = useCallback(async () => {
     const res = await fetch('/api/commerce', { cache: 'no-store' });
     const result = await res.json();
@@ -162,6 +162,7 @@ export default function Commerce() {
         <>
           {manager && (
             <Tools
+              refreshContacts={refreshContacts}
               options={options}
               store={store}
               run={run}

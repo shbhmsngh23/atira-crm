@@ -5,10 +5,10 @@ import { supabaseAdmin } from '@/lib/automations/admin-client';
 import { encrypt } from '@/lib/whatsapp/encryption';
 import { callback, exchange, hash } from '@/lib/commerce/oauth';
 export async function GET(req: NextRequest) {
-  const finish = (status: string) => {
-    const res = NextResponse.redirect(
-      new URL('/commerce?connector=' + status, callback())
-    );
+  const finish = (status: string, provider?: string) => {
+    const redirect = new URL('/commerce?connector=' + status, callback());
+    if (provider) redirect.searchParams.set('provider', provider);
+    const res = NextResponse.redirect(redirect);
     res.headers.set('Referrer-Policy', 'no-referrer');
     res.headers.set('Cache-Control', 'no-store');
     res.cookies.set('atira_connector', '', {
@@ -39,15 +39,13 @@ export async function GET(req: NextRequest) {
       code,
       verifier,
     });
-    const { error } = await db
-      .from('connector_accounts')
-      .insert({
-        ...data,
-        account_id: ctx.accountId,
-        owner_id: ctx.userId,
-        credentials: encrypt(JSON.stringify(tokens)),
-      });
-    return finish(error ? 'failed' : 'connected');
+    const { error } = await db.from('connector_accounts').insert({
+      ...data,
+      account_id: ctx.accountId,
+      owner_id: ctx.userId,
+      credentials: encrypt(JSON.stringify(tokens)),
+    });
+    return finish(error ? 'failed' : 'connected', data.provider);
   } catch {
     return finish('failed');
   }

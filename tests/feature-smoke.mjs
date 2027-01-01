@@ -94,7 +94,7 @@ const flows = [],
         return send({ok:true})
       }
       if(path==='/api/commerce/tools'){
-        if(method==='GET')return send({contacts:[{id:'buyer',name:'Test Buyer',email:'buyer@example.invalid'}],templates:[{id:'recovery',name:'cart_resume',language:'en',body:'Complete checkout {{1}}. Reply STOP to opt out.'}]})
+        if(method==='GET')return send({contacts:[{id:'buyer',name:[...linked.values()].some(x=>x.pairs[0]?.status==='Import')?'Imported Buyer':'Test Buyer',email:'buyer@example.invalid'}],templates:[{id:'recovery',name:'cart_resume',language:'en',body:'Complete checkout {{1}}. Reply STOP to opt out.'}]})
         if(data.action==='export')exportsSent.push(data.target)
         if(data.action==='connect'||data.action==='sync'){shop.sync_due=new Date().toISOString();shop.inventory=stock;shop.synced_at=new Date().toISOString()}
         if(data.action==='schedule'){assert.equal(data.consent,true);due=new Date(Date.now()+3600000).toISOString()}
@@ -384,7 +384,7 @@ const flows = [],
       await p.getByLabel(/Mask contact phone/).check();
       await p.getByLabel(/Allowed IP addresses/).fill('192.0.2.0/24');
       p.once('dialog',d=>d.accept());
-      await click('Save workspace access');
+      await button('Save workspace access').click({timeout:15000});
       await p.getByText('Workspace access saved').first().waitFor();
       await go('/settings?tab=security');
       assert(await p.getByLabel(/Mask contact phone/).isChecked());
@@ -554,8 +554,14 @@ const flows = [],
         for(const action of ['Import','Export','Conflict']){
           await click('Sync now')
           await p.getByText(action,{exact:true}).first().waitFor()
+          if(action==='Import')await p.getByText('Imported Buyer',{exact:true}).first().waitFor()
         }
         await p.getByText(/Sync paused/).waitFor()
+        await p.getByLabel('Conflicts only',{exact:false}).check()
+        await p.getByLabel('Search linked contacts').fill('missing')
+        await p.getByText('0 of 1 links',{exact:true}).waitFor()
+        await p.getByLabel('Search linked contacts').fill('buyer@example.invalid')
+        await click('Refresh links')
         await click('Unlink')
         await button('Unlink').waitFor({state:'hidden'})
       }

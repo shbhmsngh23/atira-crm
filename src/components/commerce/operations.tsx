@@ -21,6 +21,7 @@ export type Run = (
 ) => Promise<boolean | undefined>;
 export function useTools(enabled: boolean, account: string | null) {
   const [options, set] = useState<Options>();
+  const [revision, bump] = useState(0);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -36,20 +37,22 @@ export function useTools(enabled: boolean, account: string | null) {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [enabled, account]);
-  return options;
+  }, [enabled, account, revision]);
+  return { options, refreshContacts: () => bump((n) => n + 1) };
 }
 const field =
   'rounded-md border bg-background px-2 py-2 text-sm min-w-0 max-w-full';
 export function Tools({
   store,
   options,
+  refreshContacts,
   run,
   busy,
   owner,
 }: {
   store?: Connected | null;
   options?: Options;
+  refreshContacts: () => void;
   run: Run;
   busy: boolean;
   owner: boolean;
@@ -59,7 +62,9 @@ export function Tools({
   const detail = options?.contacts.find((c) => c.id === contact);
   return (
     <div className="space-y-3">
-      {owner && <Connections options={options} />}
+      {owner && (
+        <Connections refreshContacts={refreshContacts} options={options} />
+      )}
       <details className="bg-card rounded-xl border p-4">
         <summary className="cursor-pointer font-medium">
           Contact integrations

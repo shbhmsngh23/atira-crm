@@ -187,3 +187,9 @@ Each cron invocation considers the oldest 40 due pairs, processing at most four 
 5. Restore the original name in Atira and run Sync now. Verify Export and read the provider record independently. Confirm the phone was unchanged.
 6. For scheduled verification leave both sides untouched, reload Commerce after the next eligible pass and verify Matched with a later timestamp. Record the scheduler and token renewal checks separately from manual sync.
 7. Keep only approved links. Unlink the synthetic pair when retiring the test. Leave credentials and authorization links out of test evidence.
+
+## Live connector evidence, 1 January 2027 IST
+
+The owner workspace completed manual two-way contact tests with Google Sheets, Zoho, HubSpot and Salesforce. For HubSpot QA37 and Salesforce Developer Edition QA38, the starting names matched. A provider-side rename appeared in Atira Contacts after import. Restoring the name in Atira and exporting restored the original on the reloaded provider record. No messages were sent. The HubSpot installation is unlisted and the Salesforce app is local to the test org.
+
+This evidence covers linked test records. It does not establish public installation, credential renewal after expiry, automatic creation of unlinked contacts, arbitrary field mapping or bulk synchronization. Keep [WATI's automatic Salesforce creation and update workflow](https://support.wati.io/en/articles/16553156-understanding-wati-salesforce-synchronization) separate from the existing opt-in pair scheduler.

@@ -25,12 +25,30 @@ async function read(): Promise<State> {
   if (!res.ok) throw Error();
   return res.json();
 }
-export function Connections({ options }: { options?: Options }) {
+export function Connections({
+  options,
+  refreshContacts,
+}: {
+  options?: Options;
+  refreshContacts: () => void;
+}) {
   const [state, set] = useState<State>(),
     [message, say] = useState(''),
     [busy, wait] = useState(false);
   const [provider, select] = useState<Target>('HubSpot');
+  const [query, search] = useState('');
+  const [conflicts, filterConflicts] = useState(false);
+  const contacts = new Map(options?.contacts.map((x) => [x.id, x]));
   const c = state?.connections.find((x) => x.provider === provider);
+  const visible = c?.pairs.filter((p) => {
+    const contact = contacts.get(p.contact_id);
+    return (
+      (!conflicts || p.status === 'Conflict') &&
+      [contact?.name, contact?.email, p.remote_id].some((v) =>
+        v?.toLowerCase().includes(query.trim().toLowerCase())
+      )
+    );
+  });
   const sheets = provider === 'Google Sheets';
   useEffect(() => {
     let active = true;
@@ -39,6 +57,11 @@ export function Connections({ options }: { options?: Options }) {
       .then((data) => {
         if (active) {
           set(data);
+          const requested = new URLSearchParams(location.search).get(
+            'provider'
+          );
+          const match = data.connections.find((x) => x.provider === requested);
+          if (result === 'connected' && match) select(match.provider);
           if (result)
             say(
               result === 'connected'
@@ -58,6 +81,11 @@ export function Connections({ options }: { options?: Options }) {
     wait(true);
     say('');
     try {
+      if (action === 'refresh') {
+        refreshContacts();
+        set(await read());
+        return;
+      }
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -72,6 +100,7 @@ export function Connections({ options }: { options?: Options }) {
         location.assign(data.url);
         return;
       }
+      if (action === 'sync' || action === 'link') refreshContacts();
       set(await read());
     } catch {
       say('Refresh to check the latest status.');
@@ -97,6 +126,8 @@ export function Connections({ options }: { options?: Options }) {
             disabled={busy}
             aria-pressed={provider === p}
             onClick={() => {
+              search('');
+              filterConflicts(false);
               select(p);
               say('');
             }}
@@ -203,15 +234,45 @@ export function Connections({ options }: { options?: Options }) {
                 )}
                 <Button type="submit">Link and sync</Button>
               </form>
-              {c.pairs.map((p) => (
+              {c.pairs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    className={field}
+                    type="search"
+                    aria-label="Search linked contacts"
+                    placeholder="Name, email or external ID"
+                    value={query}
+                    onChange={(e) => search(e.target.value)}
+                  />
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={conflicts}
+                      onChange={(e) => filterConflicts(e.target.checked)}
+                    />{' '}
+                    Conflicts only (
+                    {c.pairs.filter((p) => p.status === 'Conflict').length})
+                  </label>
+                  <span aria-live="polite">
+                    {visible?.length} of {c.pairs.length} links
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => run('refresh')}
+                  >
+                    Refresh links
+                  </Button>
+                </div>
+              )}
+              {visible?.map((p) => (
                 <div
                   key={p.id}
                   className="flex flex-wrap items-center gap-3 border-t pt-3"
                 >
                   <div className="min-w-0 flex-1 break-all">
                     <strong>
-                      {options?.contacts.find((x) => x.id === p.contact_id)
-                        ?.name || p.contact_id}
+                      {contacts.get(p.contact_id)?.name || p.contact_id}
                     </strong>{' '}
                     · {p.remote_id}
                     <p>
