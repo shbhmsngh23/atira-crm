@@ -73,3 +73,43 @@ it('rejects invalid spend and records the workspace on first insert', async () =
     expect.objectContaining({ workspace: 'a', campaign: id })
   );
 });
+it('scopes the analytics RPC and keeps unmatched button data off the wire', async () => {
+  const metrics = {
+    sent: 10,
+    delivered: 9,
+    currency: 'INR',
+    amount: 100,
+    clicks: [{ type: 'url_button', count: 3, label: 'Shop' }],
+  };
+  const daily = {
+    day: '2026-10-01',
+    sent: 10,
+    delivered: 9,
+    metrics,
+    checked: '2026-10-02T12:00:00Z',
+    shared: true,
+  };
+  const rpc = vi.fn(async (name: string) => ({
+    data: name === 'campaign_metric_days' ? [daily] : [],
+  }));
+  h.db.mockReturnValue({
+    from: (name: string) =>
+      table(
+        name === 'broadcasts' ? { sent_count: 10, delivered_count: 9 } : null
+      ),
+    rpc,
+  });
+  const get = async () => await (await GET(new NextRequest(url))).json();
+  const first = await get();
+  expect(rpc).toHaveBeenCalledWith('campaign_metric_days', {
+    tenant: 'a',
+    source_id: id,
+  });
+  expect(first.meta.spend).toBeNull();
+  expect(first.meta.buttons).toEqual([]);
+  daily.shared = false;
+  const next = await get();
+  expect(next.meta.spend).toEqual({ currency: 'INR', amount: 100 });
+  expect(next.meta.url).toBe(3);
+  expect(next.spend).toBeNull();
+});

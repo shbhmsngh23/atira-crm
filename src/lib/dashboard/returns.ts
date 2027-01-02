@@ -1,3 +1,4 @@
+import type { Summary } from './meta-days';
 export type Revenue = {
   currency_code: string | null;
   orders: number;
@@ -13,6 +14,7 @@ export type Spend = {
 };
 export type Report = {
   spend: Spend | null;
+  meta?: Summary & { checked: string | null };
   rows: Revenue[];
   connected: boolean;
 };
@@ -33,7 +35,7 @@ export function validCost(amount: unknown, currency: unknown) {
   return (amount.split('.')[1]?.length ?? 0) <= digits;
 }
 export function calculate(report: Report, delivered: number, replied: number) {
-  const spend = report.spend;
+  const spend = report.spend ?? report.meta?.spend;
   const cost = spend?.amount;
   const pending = report.rows
     .filter((r) => !r.currency_code)
@@ -74,12 +76,12 @@ export function returnsCsv(
   );
   const fixed = (v: number | null) => (v == null ? '' : v.toFixed(4));
   return [
-    'Window days,Spend currency,Manual spend,Cost per delivery,Cost per reply,Unverified orders,Order currency,Verified orders,Gross,Refunds,Net,Revenue multiple,Cost per verified order,Oldest payment check',
+    'Window days,Spend currency,Spend,Cost per delivery,Cost per reply,Unverified orders,Order currency,Verified orders,Gross,Refunds,Net,Revenue multiple,Cost per verified order,Oldest payment check,Spend source,URL clicks,Quick reply clicks,Cost per URL click using Meta spend',
     ...(groups.length ? groups : [null]).map((g) =>
       [
         days,
-        report.spend?.currency,
-        report.spend?.amount,
+        report.spend?.currency ?? report.meta?.spend?.currency,
+        report.spend?.amount ?? report.meta?.spend?.amount,
         fixed(perDelivery),
         fixed(perReply),
         pending,
@@ -91,6 +93,10 @@ export function returnsCsv(
         fixed(g?.ratio ?? null),
         fixed(g?.perOrder ?? null),
         g?.oldest_check,
+        report.spend ? 'Manual' : report.meta?.spend ? 'Meta' : 'Unavailable',
+        report.meta?.url,
+        report.meta?.quick,
+        fixed(report.meta?.perClick ?? null),
       ].join(',')
     ),
   ].join('\r\n');

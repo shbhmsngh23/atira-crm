@@ -1,4 +1,5 @@
 'use client';
+import { MetaTracking } from './meta-tracking';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
@@ -128,7 +129,7 @@ function Details({ campaign: c }: { campaign: Broadcast }) {
     setTimeout(() => URL.revokeObjectURL(link), 1000);
   }
   const results = report ? calculate(report, delivered, replied) : null;
-  const cur = report?.spend?.currency ?? 'INR';
+  const cur = report?.spend?.currency ?? report?.meta?.spend?.currency ?? 'INR';
   const changed =
     report &&
     (amount !== String(report.spend?.amount ?? '') ||
@@ -185,6 +186,9 @@ function Details({ campaign: c }: { campaign: Broadcast }) {
       {!report && !error && <p>Loading campaign returns…</p>}
       {report && results && (
         <>
+          {report.meta && (
+            <MetaTracking meta={report.meta} manual={!!report.spend} />
+          )}
           <div className="bg-muted/40 space-y-2 rounded-lg p-3">
             <div className="flex flex-wrap items-end gap-3">
               <label>
@@ -241,7 +245,13 @@ function Details({ campaign: c }: { campaign: Broadcast }) {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
-              ['Recorded spend', money(report.spend?.amount ?? null, cur)],
+              [
+                report.spend ? 'Manual spend' : 'Meta spend',
+                money(
+                  report.spend?.amount ?? report.meta?.spend?.amount ?? null,
+                  cur
+                ),
+              ],
               ['Cost per delivery', money(results.perDelivery, cur)],
               ['Cost per reply', money(results.perReply, cur)],
             ].map(([k, v]) => (

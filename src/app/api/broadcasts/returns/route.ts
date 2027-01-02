@@ -1,3 +1,4 @@
+import { summarizeDays } from '@/lib/dashboard/meta-days';
 import type { NextRequest } from 'next/server';
 import { isAllowedAppOrigin } from '@/lib/backend/origin';
 import { createAdminClient } from '@/lib/backend/server';
@@ -24,7 +25,7 @@ async function handle(req: NextRequest) {
     const db = createAdminClient();
     const source = await db
       .from('broadcasts')
-      .select('id')
+      .select('id,sent_count,delivered_count')
       .eq('id', id)
       .eq('account_id', accountId)
       .maybeSingle();
@@ -63,7 +64,7 @@ async function handle(req: NextRequest) {
       if (!save.data) return fail(409);
       return Response.json({ saved: true });
     }
-    const [store, spend, report] = await Promise.all([
+    const [store, spend, report, daysResult] = await Promise.all([
       db
         .from('commerce_stores')
         .select('account_id')
@@ -80,10 +81,25 @@ async function handle(req: NextRequest) {
         source_id: id,
         lookback: days,
       }),
+      db.rpc('campaign_metric_days', { tenant: accountId, source_id: id }),
     ]);
     if (store.error || spend.error || report.error) return fail(503);
+    const daily = daysResult.error ? [] : (daysResult.data ?? []);
+    const summary = summarizeDays(
+      daily,
+      source.data.sent_count,
+      source.data.delivered_count
+    );
+    const meta = {
+      ...summary,
+      checked:
+        daily
+          .map((r: { checked: string | null }) => r.checked)
+          .filter(Boolean)
+          .sort()[0] ?? null,
+    };
     return Response.json(
-      { connected: !!store.data, spend: spend.data, rows: report.data },
+      { meta, connected: !!store.data, spend: spend.data, rows: report.data },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (error) {

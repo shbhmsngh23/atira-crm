@@ -34,7 +34,7 @@ it('excludes unverified orders from revenue and suppresses multiples', () => {
   const r = { ...report, rows: [row, { ...row, currency_code: null }] };
   expect(calculate(r, 1, 1).groups[0].ratio).toBeNull();
   expect(returnsCsv(r, 30, 1, 1).split('\r\n')[1]).toBe(
-    '30,INR,5,5.0000,5.0000,2,INR,2,11.10,1.05,10.05,,,'
+    '30,INR,5,5.0000,5.0000,2,INR,2,11.10,1.05,10.05,,,,Manual,,,'
   );
 });
 it('distinguishes missing and zero costs', () => {

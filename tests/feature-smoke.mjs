@@ -79,7 +79,7 @@ const flows = [],
     let due=null,finance=null,refundState=null
     const stock={1234567890:{quantity:12,available:true}}
     const chat=randomUUID()
-    let savedCost=null
+    let savedCost=null,meta=null
     db.agent_schedule=[];
     await ctx.route('**/*', async (r) => {
       const req = r.request(),
@@ -98,7 +98,7 @@ const flows = [],
         }
         const rows=[{currency_code:'INR',orders:24,gross:'38750.00',refunds:'1250.00',oldest_check:'2026-11-26T12:00:00Z'}]
         if(url.searchParams.get('days')==='30')rows.push({currency_code:null,orders:3})
-        return send({spend:savedCost,connected:true,rows})
+        return send({spend:savedCost,connected:true,rows,meta})
       }
       if(path==='/api/commerce/connections'){
         if(method==='GET')return send({connections:[...linked.values()],available:vendors,fields:[{id:regionField,field_name:'Sales region'}]})
@@ -564,6 +564,34 @@ const flows = [],
       await p.addStyleTag({content:'nextjs-portal{display:none!important}'})
       await p.screenshot({path:process.env.ATIRA_INSIGHT_PREVIEW+'/'+name+'.png',animations:'disabled'})
     }
+    await exercise('returns automatic Meta spend and click attribution',async()=>{
+      const id=randomUUID()
+      const day='2026-11-22'
+      db.broadcasts=[{id,account_id,status:'sent',name:'New arrivals',template_name:'new_collection',template_language:'en',created_at:day+'T12:00:00Z',total_recipients:1500,sent_count:1490,delivered_count:1450,read_count:1030,replied_count:125,failed_count:10}]
+      meta={complete:true,reasons:[],checked:'2026-11-25T10:00:00Z',spend:{currency:'INR',amount:1250},url:250,quick:40,rate:25000/1450,perClick:5,buttons:[{day,type:'url_button',label:'View collection',count:250},{day,type:'unique_url_button',label:'View collection',count:193},{day,type:'quick_reply_button',label:'Talk to us',count:40}]}
+      await go('/broadcasts/'+id)
+      await click('Spend and Shopify conversions')
+      const panel=p.getByRole('region',{name:'Meta analytics'})
+      await panel.getByText('193',{exact:true}).waitFor()
+      await p.getByText('30.00×').waitFor()
+      await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+      await capture('meta')
+      const [dl]=await Promise.all([p.waitForEvent('download'),click('Export clicks')])
+      const csv=await (await import('node:fs/promises')).readFile(await dl.path(),'utf8')
+      assert(csv.includes('unique_url_button,193')&&csv.includes('quick_reply_button,40'))
+      await p.getByLabel('Manual campaign spend').fill('2500')
+      await click('Save spend')
+      await p.getByText('15.00×').waitFor()
+      await panel.getByText(/saved invoice overrides/).waitFor()
+      meta={complete:false,reasons:['Another campaign used this template on the same UTC day.'],buttons:[]}
+      await click('Refresh report')
+      await panel.getByText(/Another campaign/).waitFor()
+      assert.equal(await panel.getByText('193',{exact:true}).count(),0)
+      await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+      await capture('shared')
+      await p.goto('about:blank')
+      db.broadcasts=[];savedCost=null;meta=null
+    })
     await exercise('returns spend validation, attribution windows, reload and export',async()=>{
       const id=randomUUID()
       db.broadcasts=[{id,account_id,status:'sent',name:'November collection',template_name:'member_update',template_language:'en',created_at:'2026-11-22T12:00:00Z',total_recipients:1500,sent_count:1490,delivered_count:1450,read_count:1030,replied_count:125,failed_count:10}]
